@@ -222,7 +222,10 @@ for key, g in cb.groupby("key", sort=True):
             # 유효응답에 들어가고 ">4400.0" 1건(he_ualb_etc)이 미기재코드로 잡히지 않았다.
             rec[f"dtype_{y}"] = "문자"
             s = col.dropna().map(as_text)
-            blank = s.isin(CHAR_BLANK)
+            # 숫자형과 대칭: 결측코드도 유효응답에서 뺀다. 지금은 n_dusual의 9가 0건이라
+            # 증상이 없지만, 관측되면 유효로 세던 구조였다 (2026-12-10 보완).
+            miss_s = {str(int(c)) if float(c).is_integer() else str(c) for c in miss}
+            blank = s.isin(CHAR_BLANK | miss_s)
             rec[f"n_{y}"] = int(len(s))
             rec[f"n_valid_{y}"] = int((~blank).sum())
             # 값 대조는 문서에 보기가 적힌 변수만 한다.
@@ -232,6 +235,7 @@ for key, g in cb.groupby("key", sort=True):
                 obs = set(s[~blank].unique())
                 rec[f"codes_{y}"] = fmt_s(obs)
                 rec[f"undoc_{y}"] = fmt_s(obs - doc_str)
+                rec[f"n_undoc_{y}"] = int(s.isin(obs - doc_str).sum())
             continue
         rec[f"dtype_{y}"] = "숫자"
         v = col.dropna()
@@ -246,6 +250,10 @@ for key, g in cb.groupby("key", sort=True):
             if float(x).is_integer() and SPECIAL_SHAPE.fullmatch(str(int(x)))
             and not any(0 < abs(w - x) <= NEAR for w in obs_all[y])}
         rec[f"undoc_{y}"] = fmt(undoc)
+        # n_valid은 "결측코드가 아닌 값"의 수여서 미기재 값을 포함한다.
+        # 뜻을 모르는 값을 결측으로 단정하지 않기 위해 빼지 않고, 몇 명인지 따로 적는다.
+        # 문서로 확인된 응답 수 = n_valid - n_undoc  (bm14_1: 1,551-70=1,481 / 1,510-145=1,365)
+        rec[f"n_undoc_{y}"] = int(v.isin(list(undoc)).sum())
         if is_cat:
             rec[f"codes_{y}"] = fmt(obs_all[y])
         elif len(valid):
@@ -353,7 +361,7 @@ order = (["var", "var_doc", "label", "section", "var_type", "pdf_page", "kind"]
          + ["in_2022", "in_2023", "in_2024", "열구성"]
          + [f"{p}_{y}" for p in ("dtype", "n", "n_valid", "age") for y in YEARS]
          + ["doc_codes", "missing_codes"]
-         + [f"{p}_{y}" for p in ("codes", "undoc", "range", "mean") for y in YEARS]
+         + [f"{p}_{y}" for p in ("codes", "undoc", "n_undoc", "range", "mean") for y in YEARS]
          + ["tvd_22_23", "flag_22_23", "flag_detail",
             "doc_y2022", "doc_y2023", "doc_y2024", "y2024_근거", "year_note"])
 dd = dd.reindex(columns=[c for c in order if c in dd.columns])
@@ -408,6 +416,18 @@ ck("D-030 he_ualb_etc 2023년 미기재코드 '>4400.0'",
    r.loc["he_ualb_etc", "undoc_2023"] == ">4400.0", r.loc["he_ualb_etc", "undoc_2023"])
 ck("D-031 t_q_cr2~4의 1·2에 지침서 보기 오류 경고",
    cd[cd["var"].isin(["t_q_cr2", "t_q_cr3", "t_q_cr4"]) & cd.code.isin(["1", "2"])].note.ne("").all())
+ck("보완① bm14_1 미기재 99의 인원 70/145, 문서 기준 유효 1,481/1,365",
+   r.loc["bm14_1", "n_undoc_2022"] == 70 and r.loc["bm14_1", "n_undoc_2023"] == 145
+   and r.loc["bm14_1", "n_valid_2022"] - r.loc["bm14_1", "n_undoc_2022"] == 1481
+   and r.loc["bm14_1", "n_valid_2023"] - r.loc["bm14_1", "n_undoc_2023"] == 1365,
+   (r.loc["bm14_1", "n_undoc_2022"], r.loc["bm14_1", "n_undoc_2023"]))
+ck("보완① he_ualb_etc 미기재 >4400.0의 인원 0/1",
+   r.loc["he_ualb_etc", "n_undoc_2022"] == 0 and r.loc["he_ualb_etc", "n_undoc_2023"] == 1,
+   (r.loc["he_ualb_etc", "n_undoc_2022"], r.loc["he_ualb_etc", "n_undoc_2023"]))
+ck("보완③ 문자형도 결측코드를 유효응답에서 뺀다 (n_dusual의 9는 22·23년 0건)",
+   int((data[2022]["n_dusual"].dropna().map(as_text) == "9").sum()) == 0
+   and int((data[2023]["n_dusual"].dropna().map(as_text) == "9").sum()) == 0
+   and r.loc["n_dusual", "n_valid_2022"] == 5830)
 ck("D-031 t_q_cr1(발생계절)에는 경고 없음",
    cd[(cd["var"] == "t_q_cr1") & cd.code.isin(["1", "2"])].note.eq("").all())
 ck("bp5 응답연령차이 (2022년은 12~18세 332명)",
