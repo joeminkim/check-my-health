@@ -2,7 +2,11 @@
 
 만드는 것 (docs/):
   data_dictionary.csv        변수 1개 = 1행. 연도별 존재·유효응답·응답연령·코드집합 비교와 판정
-  data_dictionary_codes.csv  변수 × 코드 = 1행. 지침서 뜻 + 결측코드 표시 + 연도별 빈도
+  data_dictionary_codes.csv  변수 × 코드 = 1행. 지침서 뜻 + 결측코드 3분류 + 경고 + 연도별 빈도
+                             code_kind: 유효 / 구조적비해당 / 미상·무응답 / 미기재
+                             code_src : 보기목록(범주형 전체) / 결측코드만(자유입력·연속형)
+                             note     : 지침서 원문 자체가 틀린 코드에 붙는 경고
+                             "0으로 채울지"는 여기서 정하지 않는다 → 전처리 표 (D-029)
 
 자료 출처 (2024년 원자료는 열지 않는다 — docs/test_set_policy.md "문항 호환성 확인"):
   코드북  docs/knhanes_codebook_ch4.csv        변수 × 코드 × 뜻 (9기 3년 공통 문서)
@@ -13,7 +17,11 @@
 
 실행: python_modeling 폴더에서 python checks/build_data_dictionary.py
 
-2026-12-09 기준 예상 출력 (검산 25개 모두 OK여야 통과):
+2026-12-10 기준 예상 출력 (검산 34개 모두 OK여야 통과):
+- 변수 1,026개 / 코드 2,623행(변수 732개). 코드행 2,259 → 2,623은 D-029로 364행이 늘어난 것
+- code_kind: 유효 1,534 / 미상·무응답 644 / 구조적비해당 444 / 미기재 1
+- n_dusual 2022년 유효응답 5,830명 ("." 435건은 결측), marri_2 2023년 4,831명(응답거부 1명 제외)
+- he_ualb_etc 2023년에 지침서에 없는 ">4400.0" 1건 (지침서는 하한 "<3.0"만 정의)
 - 데이터 열: 2022년 700개 / 2023년 647개 / 2024년 813개(이름만), 22·23년 공통 624개
 - 3년 공통 열 534개(소문자 통일) / 533개(대소문자 구분, 2023년만 LF_SECUR_Y)
 - lf_secur_y는 2023년 원본에서만 대문자(LF_SECUR_Y)
@@ -25,7 +33,8 @@
 - he_glu·he_hba1c는 연도표에서 3년 모두 조사
 - 안검사 e_cl_1: 응답연령 2022년 60~80세 vs 2023년 40~59세 (코드북 각주와 일치)
 - 악력 gs_use: 응답연령 2022년 10~80세 vs 2023년 65~80세
-- he_fh(가족력): 19세 이상 '있음' 73.0%(2022) → 60.8%(2023). 결측도 593 → 1,380명
+- he_fh(가족력): 19세 이상 '있음' 73.0%(2022) → 60.8%(2023).
+  19세 이상 결측도 112 → 843명 (9=모름 포함 219 → 922명). 593 → 1,380명은 전연령 기준이다
 - ainc_unit1(소득단위): '월' 응답 414 → 1,317명
 - 연도표(문서)와 데이터가 어긋나지 않음: 2022년 조사인데 열이 없는 변수 0개,
   2024년만 조사인 5개(he_alp·he_ca·he_mg·he_p·he_pth)는 22·23년에 열이 없음
@@ -43,7 +52,47 @@ RAW = {2022: "data/raw/hn22_all.sas7bdat", 2023: "data/raw/hn23_all.sas7bdat"}
 OUT_VAR = "docs/data_dictionary.csv"
 OUT_CODE = "docs/data_dictionary_codes.csv"
 
-MISSING_WORDS = re.compile(r"비해당|모름|무응답|해당없음|판독불가|미검진")
+MISSING_WORDS = re.compile(r"비해당|모름|무응답|응답거부|해당없음|판독불가|미검진")
+
+# 결측코드 3분류 (D-029). 순서가 뜻을 가른다: "무응답(미검진)"은 미상 쪽이다.
+#   구조적비해당 = 문항을 받지 않아 값이 없음        → 참값이 있을 수 있다 (전처리 표에서 판단)
+#   미상·무응답   = 받았으나 답을 모르거나 거부      → 참값을 모른다
+# "0으로 채울지"는 여기서 정하지 않는다. 변수·용도별 결정이므로 전처리 표가 맡는다.
+SKIP_WORDS = re.compile(r"비해당|해당없음")
+UNKNOWN_WORDS = re.compile(r"모름|무응답|응답거부|판독불가|미검진")
+CHAR_BLANK = {".", "", "nan", "NaN"}   # SAS 문자형 결측은 "." 한 글자로 들어온다
+
+# 지침서 원문 자체가 틀린 코드에 붙이는 경고 (D-031).
+# 원문 정리본은 틀린 대로 보존하고(규약: knhanes_csv_만든_이유.md), 파생 사전에서 경고만 붙인다.
+# 근거: 설문지 6-2~6-4 원문 (docs/knhanes_guide_ch4_변수설명서_원문.md, 본문 199 / PDF 207쪽)
+CODE_NOTE = {
+    ("t_q_cr2", "1"): "지침서 보기 오류 — 설문지 6-2는 '4일미만'",
+    ("t_q_cr2", "2"): "지침서 보기 오류 — 설문지 6-2는 '4일이상'",
+    ("t_q_cr3", "1"): "지침서 보기 오류 — 설문지 6-3은 '1달미만'",
+    ("t_q_cr3", "2"): "지침서 보기 오류 — 설문지 6-3은 '1달이상'",
+    ("t_q_cr4", "1"): "지침서 보기 오류 — 설문지 6-4는 '예'",
+    ("t_q_cr4", "2"): "지침서 보기 오류 — 설문지 6-4는 '아니오'",
+}
+
+
+def as_text(x):
+    """read_sas가 encoding 없이 읽어 문자형이 bytes로 온다. 안전하게 문자열로 바꾼다."""
+    if isinstance(x, (bytes, bytearray)):
+        for enc in ("utf-8", "cp949"):
+            try:
+                return x.decode(enc).strip()
+            except UnicodeDecodeError:
+                continue
+        return x.decode("latin1").strip()
+    return str(x).strip()
+
+
+def code_kind(mean):
+    if UNKNOWN_WORDS.search(mean):
+        return "미상·무응답"
+    if SKIP_WORDS.search(mean):
+        return "구조적비해당"
+    return "유효"
 YEAR_PAT = re.compile(r"[’'`‘]?(?:19|20)?(?:98|0[1-9]|1[0-9]|2[0-4])\s*년|(?:19|20)\d{2}\s*[-~]\s*(?:19|20)?\d{2}\s*년")
 RANGE_VAR = re.compile(r"(\w*?)(\d+)\s*~\s*(\w*?)(\d+)")
 NUM_RANGE = re.compile(r"(-?[\d.,]+)\s*[~∼-]\s*(-?[\d.,]+)")
@@ -76,6 +125,12 @@ def to_num(s):
 
 def fmt(vals, limit=14):
     out = [str(int(v)) if float(v).is_integer() else f"{v:g}" for v in sorted(vals)]
+    return ",".join(out[:limit]) + ("…" if len(out) > limit else "")
+
+
+def fmt_s(vals, limit=14):
+    """문자형 값용. '<5'·'>4400.0'처럼 숫자로 못 바꾸는 표기가 있다."""
+    out = sorted(str(v) for v in vals)
     return ",".join(out[:limit]) + ("…" if len(out) > limit else "")
 
 
@@ -163,8 +218,20 @@ for key, g in cb.groupby("key", sort=True):
         rec[f"in_{y}"] = 1
         col = d[key]
         if col.dtype == object:
+            # 문자형도 값을 검증한다 (D-030). 전에는 notna()만 세어, "." 435건(n_dusual)이
+            # 유효응답에 들어가고 ">4400.0" 1건(he_ualb_etc)이 미기재코드로 잡히지 않았다.
             rec[f"dtype_{y}"] = "문자"
-            rec[f"n_{y}"] = rec[f"n_valid_{y}"] = int(col.notna().sum())
+            s = col.dropna().map(as_text)
+            blank = s.isin(CHAR_BLANK)
+            rec[f"n_{y}"] = int(len(s))
+            rec[f"n_valid_{y}"] = int((~blank).sum())
+            # 값 대조는 문서에 보기가 적힌 변수만 한다.
+            # ID(id·psu)와 한글 자유기술(bm14_2·n_dt_ds 등)은 대조할 목록이 없다.
+            doc_str = {c for c in g["code"].str.strip() if c}   # 문자형은 코드북 원문 표기 그대로
+            if doc_str:
+                obs = set(s[~blank].unique())
+                rec[f"codes_{y}"] = fmt_s(obs)
+                rec[f"undoc_{y}"] = fmt_s(obs - doc_str)
             continue
         rec[f"dtype_{y}"] = "숫자"
         v = col.dropna()
@@ -189,15 +256,28 @@ for key, g in cb.groupby("key", sort=True):
             if len(a):
                 rec[f"age_{y}"] = f"{a.min():g}~{a.max():g}"
 
-    # 코드별 연도 빈도 (범주형만)
+    # 코드별 연도 빈도
+    # 범주형: 관측값 + 문서 코드 전부. 자유입력·연속형: 결측코드만 (D-029).
+    # 전에는 범주형만 코드행을 만들어, bs3_2(하루 흡연량)의 888처럼 보기 목록이 없는
+    # 변수 103개의 결측코드가 코드 사전에서 빠졌다. 실제 값은 range·mean 열에 이미 있다.
     if is_cat:
         allc = doc_codes | set().union(*obs_all.values()) if obs_all else doc_codes
-        for c in sorted(allc):
-            cr = {"var": key, "code": int(c) if float(c).is_integer() else c,
-                  "meaning": codes.get(c, "※지침서에 없는 값"), "is_missing_code": int(c in miss)}
-            for y in YEARS:
-                cr[f"n_{y}"] = int((data[y][key] == c).sum()) if y in obs_all else None
-            code_rows.append(cr)
+    else:
+        allc = set(miss)
+    for c in sorted(allc):
+        mean = codes.get(c, "※지침서에 없는 값")
+        # code는 문자열로 쓴다. 골밀도(dw_*)의 결측코드 9999.999처럼 소수가 섞이면
+        # 실수 열이 되어 모든 코드가 1.0·88.0으로 적힌다.
+        cstr = str(int(c)) if float(c).is_integer() else str(c)
+        cr = {"var": key, "code": cstr,
+              "meaning": mean, "is_missing_code": int(c in miss),
+              "code_kind": code_kind(mean) if c in miss else (
+                  "미기재" if mean == "※지침서에 없는 값" else "유효"),
+              "code_src": "보기목록" if is_cat else "결측코드만",
+              "note": CODE_NOTE.get((key, cstr), "")}
+        for y in YEARS:
+            cr[f"n_{y}"] = int((data[y][key] == c).sum()) if y in obs_all else None
+        code_rows.append(cr)
 
     # ---------- 5. 연도 비교 판정 ----------
     flags, detail = [], []
@@ -304,6 +384,32 @@ ck("be3_31의 8은 결측코드 아님 (비해당은 88)",
    "8" not in r.loc["be3_31", "missing_codes"].split(",") and "88" in r.loc["be3_31", "missing_codes"].split(","),
    r.loc["be3_31", "missing_codes"])
 ck("bs3_2의 888은 결측코드", "888" in r.loc["bs3_2", "missing_codes"].split(","), r.loc["bs3_2", "missing_codes"])
+
+# ----- 2026-12-10 전수검사 수정분 (D-029~031) -----
+cd = pd.DataFrame(code_rows)
+cmiss = cd[cd.is_missing_code == 1].groupby("var")["code"].apply(set).to_dict()
+gap = [v for v in r.index[(r.in_2022 == 1) | (r.in_2023 == 1)]
+       if (s := {x.strip() for x in str(r.loc[v, "missing_codes"]).split(",") if x.strip()})
+       and s - cmiss.get(v, set())]
+ck("D-029 변수사전에만 있는 결측코드 없음 (전 103개)", not gap, gap[:8])
+ck("D-029 bs3_2의 888·999가 코드사전에 있음",
+   cmiss.get("bs3_2") == {"888", "999"}, cmiss.get("bs3_2"))
+ck("D-029 be3_31의 8은 코드사전에서 결측 아님 (88·99만)",
+   cmiss.get("be3_31") == {"88", "99"}, cmiss.get("be3_31"))
+ck("D-029 결측코드 3분류: 구조적비해당 / 미상·무응답만",
+   set(cd[cd.is_missing_code == 1].code_kind) == {"구조적비해당", "미상·무응답"},
+   sorted(set(cd[cd.is_missing_code == 1].code_kind)))
+ck("D-029 marri_2의 8(응답거부)이 미상·무응답",
+   "8" in cmiss.get("marri_2", set())
+   and cd[(cd["var"] == "marri_2") & (cd.code == "8")].code_kind.iloc[0] == "미상·무응답")
+ck("D-030 n_dusual 2022년 유효응답 5,830 ('.' 435건 제외)",
+   r.loc["n_dusual", "n_valid_2022"] == 5830, r.loc["n_dusual", "n_valid_2022"])
+ck("D-030 he_ualb_etc 2023년 미기재코드 '>4400.0'",
+   r.loc["he_ualb_etc", "undoc_2023"] == ">4400.0", r.loc["he_ualb_etc", "undoc_2023"])
+ck("D-031 t_q_cr2~4의 1·2에 지침서 보기 오류 경고",
+   cd[cd["var"].isin(["t_q_cr2", "t_q_cr3", "t_q_cr4"]) & cd.code.isin(["1", "2"])].note.ne("").all())
+ck("D-031 t_q_cr1(발생계절)에는 경고 없음",
+   cd[(cd["var"] == "t_q_cr1") & cd.code.isin(["1", "2"])].note.eq("").all())
 ck("bp5 응답연령차이 (2022년은 12~18세 332명)",
    "응답연령차이" in r.loc["bp5", "flag_22_23"] and r.loc["bp5", "age_2022"] == "12~18"
    and r.loc["bp5", "n_valid_2022"] == 332, f'{r.loc["bp5","age_2022"]} n={r.loc["bp5","n_valid_2022"]}')
