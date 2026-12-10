@@ -1,0 +1,15 @@
+# 데이터: 용량 초과 + 국민건강영양조사 이용 서약상 재배포 불가
+data/
+
+# macOS
+.DS_Store
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+.ipynb_checkpoints/
+
+# 비밀 값
+.env
