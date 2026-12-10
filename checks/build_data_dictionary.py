@@ -17,7 +17,7 @@
 
 실행: python_modeling 폴더에서 python checks/build_data_dictionary.py
 
-2026-12-10 기준 예상 출력 (검산 42개 모두 OK여야 통과):
+2026-12-10 기준 예상 출력 (검산 44개 모두 OK여야 통과):
 - 변수 1,026개 / 코드 2,623행(변수 732개). 코드행 2,259 → 2,623은 D-029로 364행이 늘어난 것
 - code_kind: 유효 1,534 / 미상·무응답 644 / 구조적비해당 444 / 미기재 1
 - n_dusual 2022년 유효응답 5,830명 ("." 435건은 결측), marri_2 2023년 4,831명(응답거부 1명 제외)
@@ -438,6 +438,13 @@ ck("문서 예제: be3_31은 88만 (8은 '7일(매일)'이라 건너뛰기가 �
    sk is not None and sk.get("be3_31") == ["88"], None if sk is None else sk.get("be3_31"))
 ck("문서 예제: de1_31의 8이 구조적비해당으로 남는다",
    sk is not None and sk.get("de1_31") == ["8"], None if sk is None else sk.get("de1_31"))
+# unk 쪽도 확인한다. skip만 검사하면 예제의 unk 줄을 틀리게 고쳐도 통과한다 (2026-12-10 보완).
+uk = ns.get("unk")
+ck("문서 예제: bs3_2의 999가 미상·무응답 (unk 분류도 맞는지)",
+   uk is not None and uk.get("bs3_2") == ["999"], None if uk is None else uk.get("bs3_2"))
+ck("문서 예제: skip과 unk가 겹치지 않는다",
+   sk is not None and uk is not None
+   and not any(set(sk.get(v, [])) & set(uk.get(v, [])) for v in set(sk.index) & set(uk.index)))
 
 ck("보완① bm14_1 미기재 99의 인원 70/145, 문서 기준 유효 1,481/1,365",
    r.loc["bm14_1", "n_undoc_2022"] == 70 and r.loc["bm14_1", "n_undoc_2023"] == 145
