@@ -94,12 +94,25 @@ Data Harmonization 준비 단계다. 지금까지는 **PDF → 원문 md → csv
 
 같은 "비해당"이 두 뜻으로 쓰이는 것이 핵심이다. 갈라내는 기준은 **"이 사람의 참값을 우리가 아는가"**이고, 코드북 글자만으로는 판정되지 않는다. 입력으로 쓸 변수(40개 안쪽)만 사람이 직접 보면 된다.
 
+**아래 예제는 `checks/build_data_dictionary.py`가 이 문서에서 꺼내 실제로 돌린다.** 예제를 고치면 검산이 같이 바뀐다. 그래서 설명서와 검사가 어긋날 수 없다 — 특히 `dtype={"code": str}`를 빼면 검산이 실패한다.
+
+<!-- CHECKED-EXAMPLE: codes-csv-read -->
 ```python
+import pandas as pd
+
 # code는 반드시 문자열로 읽는다. 기본 read_csv()는 float64로 추론해 1.0·888.0이 된다.
 cc = pd.read_csv("docs/data_dictionary_codes.csv", dtype={"code": str}, keep_default_na=False)
 
 skip = cc[cc.code_kind == "구조적비해당"].groupby("var")["code"].apply(list)   # 변수별로 판단 필요
 unk  = cc[cc.code_kind == "미상·무응답"].groupby("var")["code"].apply(list)    # 빈칸으로
+```
+
+돌려보면 이렇게 나온다. `bs3_2`의 `888`과 `de1_31`의 `8`은 **참값을 아는** 건너뛰기이고, `be3_31`의 `8`은 "7일(매일)"이라 애초에 잡히지 않는다.
+
+```
+skip["bs3_2"]   → ['888']     비흡연자. 하루 흡연량 0개비
+skip["de1_31"]  → ['8']       진단 없어 치료 문항을 건너뜀
+skip["be3_31"]  → ['88']      소아·청소년. 8('7일(매일)')은 유효값이라 빠져 있다
 ```
 
 **자유입력 변수의 결측코드는 코드 사전에만 있는 게 아니다.** 변수 단위 csv의 `missing_codes`에도 같은 값이 들어 있다. 2026-12-10 이전에는 코드 사전이 범주형만 담아 **103개 변수의 결측코드가 빠져 있었고**, 그중 `bs3_2`(하루 흡연량)·`be8_1`(앉아 있는 시간)은 당뇨 모델 입력 후보다.

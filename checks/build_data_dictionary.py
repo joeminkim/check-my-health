@@ -17,7 +17,7 @@
 
 실행: python_modeling 폴더에서 python checks/build_data_dictionary.py
 
-2026-12-10 기준 예상 출력 (검산 34개 모두 OK여야 통과):
+2026-12-10 기준 예상 출력 (검산 42개 모두 OK여야 통과):
 - 변수 1,026개 / 코드 2,623행(변수 732개). 코드행 2,259 → 2,623은 D-029로 364행이 늘어난 것
 - code_kind: 유효 1,534 / 미상·무응답 644 / 구조적비해당 444 / 미기재 1
 - n_dusual 2022년 유효응답 5,830명 ("." 435건은 결측), marri_2 2023년 4,831명(응답거부 1명 제외)
@@ -416,6 +416,29 @@ ck("D-030 he_ualb_etc 2023년 미기재코드 '>4400.0'",
    r.loc["he_ualb_etc", "undoc_2023"] == ">4400.0", r.loc["he_ualb_etc", "undoc_2023"])
 ck("D-031 t_q_cr2~4의 1·2에 지침서 보기 오류 경고",
    cd[cd["var"].isin(["t_q_cr2", "t_q_cr3", "t_q_cr4"]) & cd.code.isin(["1", "2"])].note.ne("").all())
+# ----- 문서 예제 실행 검사 (2026-12-10, D-033) -----
+# docs/data_dictionary.md의 예제를 꺼내 그대로 돌린다. 검사 코드를 따로 적지 않고
+# 문서의 코드를 원본으로 쓰므로, 설명서와 검사가 어긋날 수 없다.
+# 문서에서 dtype={"code": str}를 빼면 888이 888.0이 되어 아래 세 검사가 실패한다.
+MD_DOC = "docs/data_dictionary.md"
+MARK = "<!-- CHECKED-EXAMPLE: codes-csv-read -->"
+blks = re.findall(re.escape(MARK) + r"\s*```python\n(.*?)```", open(MD_DOC).read(), re.S)
+ck(f"문서({MD_DOC})에 표시된 예제 블록이 정확히 1개", len(blks) == 1, len(blks))
+ns, err = {}, ""
+if len(blks) == 1:
+    try:
+        exec(blks[0], ns)          # 예제에 import pandas as pd가 들어 있어야 그대로 돌아간다
+    except Exception as e:
+        err = f"{type(e).__name__}: {e}"
+ck("문서 예제가 복사한 그대로 실행된다", len(blks) == 1 and not err and "skip" in ns, err)
+sk = ns.get("skip")
+ck("문서 예제: bs3_2의 888이 구조적비해당 (code를 문자열로 읽어야 맞는다)",
+   sk is not None and sk.get("bs3_2") == ["888"], None if sk is None else sk.get("bs3_2"))
+ck("문서 예제: be3_31은 88만 (8은 '7일(매일)'이라 건너뛰기가 아니다)",
+   sk is not None and sk.get("be3_31") == ["88"], None if sk is None else sk.get("be3_31"))
+ck("문서 예제: de1_31의 8이 구조적비해당으로 남는다",
+   sk is not None and sk.get("de1_31") == ["8"], None if sk is None else sk.get("de1_31"))
+
 ck("보완① bm14_1 미기재 99의 인원 70/145, 문서 기준 유효 1,481/1,365",
    r.loc["bm14_1", "n_undoc_2022"] == 70 and r.loc["bm14_1", "n_undoc_2023"] == 145
    and r.loc["bm14_1", "n_valid_2022"] - r.loc["bm14_1", "n_undoc_2022"] == 1481
