@@ -14,7 +14,8 @@ python3 checks/check_app_path.py       # 21/21
 python3 checks/check_drink_recode.py   # 8/8
 python3 checks/check_onnx.py           # 8/8
 python3 checks/check_eligibility.py    # 7/7
-python3 checks/check_api.py            # 60/60
+python3 checks/check_api.py            # 61/61
+python3 checks/check_deploy.py         # 9/9   (배포 번들만으로)
 python3 prep/app_input.py              # 34/34
 ```
 

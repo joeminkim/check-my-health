@@ -104,9 +104,16 @@ def _version() -> dict:
             "학습 코드 해시": m.get("학습 코드 해시"), "입력": m.get("입력")}
 
 
-@app.get("/healthz")
+@app.get("/api/healthz")
 def healthz():
-    """검산을 통과한 뒤에만 준비 완료다."""
+    """검산을 통과한 뒤에만 준비 완료다.
+
+    **경로가 `/api/` 아래인 것이 중요하다.** Vercel 은 `/` 를 정적 파일로,
+    `/api/*` 를 함수로 보낸다. `/healthz` 로 두면 정적 사이트가 받아 **404** 가
+    나고, 모니터링은 그것을 "서버가 죽었다" 로 읽는다. 모델은 멀쩡한데.
+    로컬에서 `uvicorn` 을 직접 띄우면 모든 경로가 FastAPI 로 가므로
+    **이 실수는 로컬에서 절대 잡히지 않는다** — D-058.
+    """
     if not STATE["ready"]:
         return JSONResponse(status_code=503, content={"ready": False, "why": STATE["why"],
                                           "준비까지": STATE["load_ms"]})

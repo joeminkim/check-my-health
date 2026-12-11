@@ -93,6 +93,7 @@ python_modeling/
 | `check_eligibility.py` | **앱의 적용 대상 게이트가 학습 대상자 정의와 같은지** — 원자료 13,194명 양방향 — D-055 |
 | `_reverse.py` | 원자료 → 앱 답 역변환. 검산 둘이 함께 쓴다. 실행하지 않는다 |
 | `check_api.py` | **API 응답** — 400/422/503 을 가르는지, 적용 대상 아닌 사람에게 확률 칸이 없는지, sklearn 이 안 올라왔는지 — D-056 |
+| `check_deploy.py` | **배포 번들만으로 도는지** — sklearn·scipy·joblib·data 를 막아 놓고 전체 경로를 돌린다. 빌드 때 돌려 실패하면 배포를 막는다 — D-058 |
 
 각 스크립트 맨 위에 "예상 출력"이 적혀 있다. 그 밖의 결과가 나오면 새로 확인할 것.
 
@@ -103,7 +104,8 @@ python3 checks/check_no_leakage.py     # 12/12
 python3 checks/check_drink_recode.py   # 8/8
 python3 checks/check_onnx.py           # 8/8
 python3 checks/check_eligibility.py    # 7/7
-python3 checks/check_api.py            # 60/60
+python3 checks/check_api.py            # 61/61
+python3 checks/check_deploy.py         # 9/9   (배포 번들만으로)
 python3 checks/check_model_load.py     # 5/5
 python3 checks/check_app_path.py       # 21/21
 python3 prep/app_input.py              # 34/34

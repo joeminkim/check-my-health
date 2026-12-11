@@ -46,8 +46,8 @@ import model as M                                            # noqa: E402
 # 올라와 테스트가 터지므로, **500 이 나는 것을 볼 수 없다.**
 with TestClient(api.app, raise_server_exceptions=False) as c:
     print("\n[준비 상태]")
-    h = c.get("/healthz")
-    chk("/healthz 200", h.status_code == 200, f"({h.status_code})")
+    h = c.get("/api/healthz")
+    chk("/api/healthz 200", h.status_code == 200, f"({h.status_code})")
     j = h.json()
     chk("ready=True", j.get("ready") is True)
     chk("모델 버전과 코드 해시를 돌려준다",
@@ -148,7 +148,7 @@ with TestClient(api.app, raise_server_exceptions=False) as c:
     saved = dict(api.STATE)
     api.STATE.update(ready=False, why="일부러 망가뜨렸다")
     try:
-        chk("/healthz 503", c.get("/healthz").status_code == 503)
+        chk("/api/healthz 503", c.get("/api/healthz").status_code == 503)
         r = c.post("/api/predict", json=정상)
         chk("/api/predict 503", r.status_code == 503, f"({r.status_code})")
         chk("확률 칸이 없다", "probability" not in r.json())
@@ -175,7 +175,7 @@ with TestClient(api.app, raise_server_exceptions=False) as c:
             chk(f"{why} → ready=False", api.STATE["ready"] is False,
                 f"({str(api.STATE['why'])[:48]})" if not api.STATE["ready"] else "❌ 통과시킨다")
             if not api.STATE["ready"]:
-                chk(f"{why} → /healthz 503", c.get("/healthz").status_code == 503)
+                chk(f"{why} → /api/healthz 503", c.get("/api/healthz").status_code == 503)
         finally:
             M.load_meta = real
     api._warm()
