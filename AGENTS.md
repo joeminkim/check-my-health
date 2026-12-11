@@ -14,6 +14,7 @@ python3 checks/check_app_path.py       # 21/21
 python3 checks/check_drink_recode.py   # 8/8
 python3 checks/check_onnx.py           # 8/8
 python3 checks/check_eligibility.py    # 7/7
+python3 checks/check_api.py            # 33/33
 python3 prep/app_input.py              # 34/34
 ```
 

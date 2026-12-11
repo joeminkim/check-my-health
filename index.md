@@ -92,6 +92,7 @@ python_modeling/
 | `check_onnx.py` | **커밋된** `.onnx` 가 sklearn 과 같은 확률을 내는지, 보기 밖 값에서 여전히 멈추는지 — D-054 |
 | `check_eligibility.py` | **앱의 적용 대상 게이트가 학습 대상자 정의와 같은지** — 원자료 13,194명 양방향 — D-055 |
 | `_reverse.py` | 원자료 → 앱 답 역변환. 검산 둘이 함께 쓴다. 실행하지 않는다 |
+| `check_api.py` | **API 응답** — 400/422/503 을 가르는지, 적용 대상 아닌 사람에게 확률 칸이 없는지, sklearn 이 안 올라왔는지 — D-056 |
 
 각 스크립트 맨 위에 "예상 출력"이 적혀 있다. 그 밖의 결과가 나오면 새로 확인할 것.
 
@@ -102,6 +103,7 @@ python3 checks/check_no_leakage.py     # 12/12
 python3 checks/check_drink_recode.py   # 8/8
 python3 checks/check_onnx.py           # 8/8
 python3 checks/check_eligibility.py    # 7/7
+python3 checks/check_api.py            # 33/33
 python3 checks/check_model_load.py     # 5/5
 python3 checks/check_app_path.py       # 21/21
 python3 prep/app_input.py              # 34/34

@@ -1,0 +1,130 @@
+"""당뇨 위험 예측 API.
+
+**sklearn 을 쓰지 않는다.** 예측은 `models/dm_risk_v1.onnx` 와 `onnxruntime` 으로만
+한다. 이유는 용량이다 — sklearn 경로는 scipy 까지 270 MB 로 Vercel 서버리스 함수
+상한 250 MB 를 넘고, ONNX 경로는 197 MB 다 (D-056). 그래서 이 파일은
+`prep/model.py` 에서 `prepare`·`onnx_predict`·`load_meta` 만 가져온다.
+
+**원자료를 읽는 코드에 닿지 않는다.** `prep/data.py` 는 import 하지 않으며,
+`prep/model.py` 안에서도 함수 안에서만 import 된다. `checks/check_api.py` 가
+실제로 안 올라왔는지 확인한다.
+
+**입력을 로그에 남기지 않는다.** 남기는 것은 상태 코드와 걸린 시간뿐이다.
+건강 문항 열넷은 본인 것이고, 우리가 보관할 이유가 없다.
+
+    uvicorn api.main:app --reload          로컬 실행
+    python3 checks/check_api.py            검산
+"""
+from __future__ import annotations
+
+import logging
+import sys
+import time
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "prep"))
+
+import app_input as A                                       # noqa: E402
+import model as M                                           # noqa: E402
+
+ONNX = ROOT / "models" / "dm_risk_v1.onnx"
+TOL = 1e-6                      # ONNX 는 float32 로 계산한다
+
+log = logging.getLogger("dm_api")
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
+
+# 준비 상태. 검산을 통과하기 전에는 확률을 돌려주지 않는다.
+STATE: dict = {"ready": False, "why": "아직 시작하지 않았다", "meta": None, "load_ms": None}
+
+
+def _warm() -> None:
+    """모델을 올리고 **검산한다.** 통과하기 전에는 준비 완료라고 하지 않는다.
+
+    검사하는 것은 "정해진 입력 여섯 줄에서 저장 당시와 같은 확률이 나오는가" 다.
+    원자료가 없어도 되도록 합성 입력을 쓴다 — 검산용 여섯 줄은 보기 목록에서
+    만든 것이고 실제 사람이 아니다 (D-051).
+    """
+    t0 = time.perf_counter()
+    try:
+        meta = M.load_meta()
+        if not ONNX.exists():
+            raise FileNotFoundError(f"{ONNX.name} 이 없다")
+        cols = meta["입력"]
+        want = np.array(meta["검산용 기대 확률"])
+        got = M.onnx_predict(ONNX, pd.DataFrame(meta["검산용 입력"]), cols)
+        off = float(np.abs(got - want).max())
+        if off >= TOL:
+            raise ValueError(f"검산용 확률이 {off:.2e} 어긋난다 (허용 {TOL:.0e})")
+        STATE.update(ready=True, why=None, meta=meta,
+                     load_ms=round((time.perf_counter() - t0) * 1000, 1))
+        log.info("모델 준비 완료 %sms · 검산 최대 차이 %.2e", STATE["load_ms"], off)
+    except Exception as e:                                   # noqa: BLE001
+        STATE.update(ready=False, why=f"{type(e).__name__}: {e}",
+                     load_ms=round((time.perf_counter() - t0) * 1000, 1))
+        log.error("모델 준비 실패 %sms · %s", STATE["load_ms"], STATE["why"])
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    _warm()
+    yield
+
+
+app = FastAPI(title="당뇨 위험 예측", lifespan=lifespan)
+
+
+@app.middleware("http")
+async def 시간만_남긴다(request: Request, call_next):
+    """**본문을 읽지 않는다.** 상태 코드와 걸린 시간만 남긴다."""
+    t0 = time.perf_counter()
+    r = await call_next(request)
+    log.info("%s %s %d %.1fms", request.method, request.url.path, r.status_code,
+             (time.perf_counter() - t0) * 1000)
+    return r
+
+
+def _version() -> dict:
+    m = STATE["meta"] or {}
+    return {"모델": m.get("name"), "만든 날": m.get("만든 날"),
+            "학습 코드 해시": m.get("학습 코드 해시"), "입력": m.get("입력")}
+
+
+@app.get("/healthz")
+def healthz():
+    """검산을 통과한 뒤에만 준비 완료다."""
+    if not STATE["ready"]:
+        return JSONResponse(status_code=503, content={"ready": False, "why": STATE["why"],
+                                          "준비까지": STATE["load_ms"]})
+    return {"ready": True, "준비까지": STATE["load_ms"], **_version()}
+
+
+@app.post("/api/predict")
+async def predict(request: Request):
+    if not STATE["ready"]:
+        return JSONResponse(status_code=503, content={"error": "모델이 준비되지 않았다",
+                                          "why": STATE["why"]})
+    try:
+        answers = await request.json()
+    except Exception:                                        # noqa: BLE001
+        return JSONResponse(status_code=400, content={"error": "본문이 JSON 이 아니다"})
+    if not isinstance(answers, dict):
+        return JSONResponse(status_code=400, content={"error": "본문은 객체여야 한다"})
+
+    try:
+        row = A.to_model(answers)
+    except A.적용대상아님 as e:
+        # **확률을 넣지 않는다.** 되묻는 화면이 아니라 설명하는 화면을 보여야 한다.
+        return JSONResponse(status_code=422, content={"eligible": False, "reason": str(e),
+                                          **_version()})
+    except A.입력오류 as e:
+        return JSONResponse(status_code=400, content={"error": str(e)})
+
+    p = float(M.onnx_predict(ONNX, row, STATE["meta"]["입력"])[0])
+    return {"eligible": True, "probability": round(p, 6), **_version()}

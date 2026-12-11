@@ -1,0 +1,5 @@
+# 배포에 가는 것. **sklearn 과 scipy 는 없다** — 예측에 쓰이지 않고 둘이 154 MB 다 (D-056).
+fastapi
+onnxruntime
+numpy
+pandas

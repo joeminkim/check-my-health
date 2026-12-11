@@ -15,6 +15,7 @@ fit_full 의 모델은 2022–2023년의 누구로도 채점할 수 없다 — �
 """
 from __future__ import annotations
 
+import functools
 import hashlib
 import json
 import subprocess
@@ -24,14 +25,18 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
-import sklearn
-from sklearn.compose import ColumnTransformer
-from sklearn.linear_model import LogisticRegression
-from sklearn.pipeline import Pipeline
-from sklearn.preprocessing import OneHotEncoder, StandardScaler
+
+# **sklearn 과 data 는 최상위에서 import 하지 않는다.** 둘 다 학습에만 쓰인다.
+#
+#   sklearn — scipy 를 끌고 오면서 둘이 154 MB 다. 예측에는 한 줄도 안 쓰이는데
+#     Vercel 서버리스 함수 상한 250 MB 를 넘긴다 (sklearn 경로 270 MB vs
+#     ONNX 경로 197 MB). 배포는 .onnx 와 onnxruntime 만 가져간다 — D-056.
+#   data   — 원자료를 읽는 코드다. **배포에 갈 이유가 없고 가면 안 된다.**
+#     함수 안으로 넣으면 배포된 코드가 그 경로에 닿을 수 없다.
+#
+# 그래서 이 모듈을 import 하는 비용은 numpy·pandas 뿐이다.
 
 sys.path.insert(0, str(Path(__file__).parent))
-import data as D                                              # noqa: E402
 import features as F                                          # noqa: E402
 
 HERE  = Path(__file__).resolve().parent.parent
@@ -85,7 +90,12 @@ def check_rows(cols=ELEVEN) -> pd.DataFrame:
 
 
 def make(cols=ELEVEN) -> Pipeline:
-    """고른 입력만 받아 로지스틱까지 이어지는 한 덩어리."""
+    """고른 입력만 받아 로지스틱까지 이어지는 한 덩어리. **학습 전용이다.**"""
+    from sklearn.compose import ColumnTransformer
+    from sklearn.linear_model import LogisticRegression
+    from sklearn.pipeline import Pipeline
+    from sklearn.preprocessing import OneHotEncoder, StandardScaler
+
     blocks = []
     cc = [c for c in cols if c in CONT]
     bb = [c for c in cols if c in BIN]
@@ -109,6 +119,8 @@ def prepare(df, cols=ELEVEN) -> pd.DataFrame:
 
 def cohort():
     """학습 표본 9,124명. 체질량지수가 빈 132명은 제외한다 — D-047."""
+    import data as D                      # 원자료를 읽는다. 학습·검산 전용
+
     ch, y = D.load_cohort()
     y = np.asarray(y)
     X = F.build(ch)
@@ -141,6 +153,15 @@ def _git():
                               capture_output=True, text=True, check=True).stdout.strip()
     except Exception:
         return None
+
+
+def _sklearn_version():
+    """sklearn 이 없으면 '없음'. 배포 환경에는 일부러 없다."""
+    try:
+        import sklearn
+        return sklearn.__version__
+    except ImportError:
+        return "없음"
 
 
 def _code_hash():
@@ -182,7 +203,7 @@ def save(name=NAME, cols=ELEVEN):
         "검산용 입력": check_rows(cols).to_dict("records"),
         "검산용 기대 확률": [round(float(v), 12)
                               for v in predict(pipe, check_rows(cols), cols)],
-        "버전": {"sklearn": sklearn.__version__, "numpy": np.__version__,
+        "버전": {"sklearn": _sklearn_version(), "numpy": np.__version__,
                   "pandas": pd.__version__},
         "성적은 이 모델의 것이 아니다": (
             "전원을 보고 학습했으므로 2022-2023년의 누구로도 채점할 수 없다. "
@@ -192,6 +213,15 @@ def save(name=NAME, cols=ELEVEN):
     (STORE / f"{name}.json").write_text(
         json.dumps(meta, ensure_ascii=False, indent=2) + "\n")
     return pipe, meta
+
+
+def load_meta(name=NAME):
+    """메타데이터만 읽는다. **모델 객체를 만들지 않는다.**
+
+    `load()` 는 `.joblib` 을 되살리므로 sklearn 이 필요하다. 배포에는 sklearn 이
+    없으므로, 버전·입력 목록·검산용 기대 확률만 필요한 쪽은 이 함수를 쓴다.
+    """
+    return json.loads((STORE / f"{name}.json").read_text())
 
 
 def export_onnx(name=NAME, cols=None):
@@ -222,10 +252,22 @@ def export_onnx(name=NAME, cols=None):
     return STORE / f"{name}.onnx", blob
 
 
+@functools.lru_cache(maxsize=4)
+def _session(path, mtime):
+    """ONNX 세션. **파일마다 한 번만 만든다.**
+
+    매 요청마다 만들면 요청당 1.1ms 를 버린다(실측). 작지만 이유가 없다.
+    `mtime` 을 키에 넣는 이유 — 파일이 바뀌면 캐시가 낡는다. 개발 중에
+    다시 내보내고 옛 세션으로 재는 일을 막는다.
+    """
+    import onnxruntime as ort
+    return ort.InferenceSession(str(path), providers=["CPUExecutionProvider"])
+
+
 def onnx_predict(path, df, cols):
     """ONNX 파일로 예측한다. **sklearn 을 쓰지 않는다.** 배포가 쓰는 경로다."""
-    import onnxruntime as ort
-    sess = ort.InferenceSession(str(path), providers=["CPUExecutionProvider"])
+    path = Path(path)
+    sess = _session(str(path), path.stat().st_mtime_ns)
     d = prepare(df, cols)
     return sess.run(None, {c: d[[c]].to_numpy(np.float32) for c in cols})[1][:, 1]
 
@@ -253,7 +295,7 @@ def load(name=NAME, verify=True):
         if off >= 1e-9:
             raise ValueError(
                 f"{name} 을 되읽은 확률이 저장할 때와 다르다 (최대 차이 {off:.3g}). "
-                f"저장: {meta['버전']} · 지금: sklearn {sklearn.__version__}, "
+                f"저장: {meta['버전']} · 지금: sklearn {_sklearn_version()}, "
                 f"numpy {np.__version__}, pandas {pd.__version__}")
     return pipe, meta
 
