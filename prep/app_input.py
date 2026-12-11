@@ -50,20 +50,29 @@ def _pick(table, value, field):
     return table[value]
 
 
-def _positive(value, field):
+def _positive(value, field, whole=False):
+    """양의 유한한 숫자. 폼에서 넘어오는 숫자 문자열("170")은 받는다.
+
+    **불리언은 거부한다.** 파이썬에서 `bool` 은 `int` 의 자식이라 `float(True)` 가 1.0 이
+    되고, 키 True 가 1 cm 로 읽혀 체질량지수 700000 을 만든다. 오류 없이 통과한다.
+    """
+    if isinstance(value, bool):
+        raise 입력오류(f"{field}: 참/거짓이 아니라 숫자여야 한다 ({value!r})")
     try:
         v = float(value)
     except (TypeError, ValueError):
         raise 입력오류(f"{field}: 숫자가 아니다 ({value!r})")
     if not math.isfinite(v) or v <= 0:
         raise 입력오류(f"{field}: 양의 유한한 숫자여야 한다 ({value!r})")
+    if whole and v != int(v):
+        raise 입력오류(f"{field}: 만 나이는 정수여야 한다 ({value!r})")
     return v
 
 
 def to_model(a: dict) -> pd.DataFrame:
     """12칸 답 한 사람 → 모델 입력 11개 한 줄. 모르는 값은 NaN 으로 남긴다."""
     # ── 나이 ────────────────────────────────────────────────────────────
-    age = _positive(a["age"], "나이")
+    age = _positive(a["age"], "나이", whole=True)
     if age < MIN_AGE:
         raise 입력오류(f"나이: 만 {MIN_AGE}세 이상만 쓸 수 있다 ({age:g}세)")
     age_in = min(age, AGE_CAP)        # 원자료가 80에서 잘려 있다 — D-050
@@ -138,14 +147,32 @@ if __name__ == "__main__":
         except 입력오류:
             chk(f"{age}세는 막는다", True)
 
-    print("\n[키·몸무게]")
+    print("\n[키·몸무게 — 막아야 하는 것]")
     for ht, wt, why in [(0, 70, "키 0"), (-170, 70, "키 음수"), (170, 0, "몸무게 0"),
-                        (float("inf"), 70, "키 무한대"), ("170", 70, "숫자 아님")]:
+                        (float("inf"), 70, "키 무한대"), (float("nan"), 70, "키 NaN"),
+                        ("abc", 70, "글자"), (None, 70, "빈값"),
+                        (True, 70, "키 True"), (170, True, "몸무게 True")]:
         try:
             to_model({**보통, "height_cm": ht, "weight_kg": wt})
-            chk(f"{why} 를 막는다", why == "숫자 아님", "← 문자열 '170' 은 통과한다")
+            chk(f"{why} 를 막는다", False, "← 통과했다")
         except 입력오류:
             chk(f"{why} 를 막는다", True)
+
+    print("\n[키·몸무게 — 받아야 하는 것]")
+    want = float(to_model({**보통, "height_cm": 170.0, "weight_kg": 70.0}).bmi.iloc[0])
+    got  = float(to_model({**보통, "height_cm": "170", "weight_kg": "70"}).bmi.iloc[0])
+    chk("문자열 '170' 은 170 과 같은 결과", got == want, f"{got:.4f}")
+
+    print("\n[나이는 정수만]")
+    for age, keep in [(52, True), (52.0, True), (52.5, False), (80.5, False)]:
+        try:
+            to_model({**보통, "age": age}); chk(f"{age} → {'받는다' if keep else '막는다'}", keep)
+        except 입력오류:
+            chk(f"{age} → {'받는다' if keep else '막는다'}", not keep)
+    try:
+        to_model({**보통, "age": True}); chk("나이 True 를 막는다", False)
+    except 입력오류:
+        chk("나이 True 를 막는다", True)
 
     print("\n[건너뛰기]")
     x = to_model({**보통, "drink_freq": "전혀", "binge_freq": None})
