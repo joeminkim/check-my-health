@@ -101,6 +101,10 @@ def _positive(value, field, whole=False):
         raise 입력오류(f"{field}: 참/거짓이 아니라 숫자여야 한다 ({value!r})")
     try:
         v = float(value)
+    except OverflowError:
+        # JSON 정수는 자리수 제한이 없다. 10**400 같은 값은 float() 가
+        # OverflowError 를 내는데, ValueError 가 아니므로 전에는 500 이 나갔다.
+        raise 입력오류(f"{field}: 숫자가 너무 크다")
     except (TypeError, ValueError):
         raise 입력오류(f"{field}: 숫자가 아니다 ({value!r})")
     if not math.isfinite(v) or v <= 0:
@@ -203,13 +207,19 @@ def to_model(a: dict) -> pd.DataFrame:
     bmi = float(F.body_mass_index(ht, wt))
     lo, hi = BMI_RANGE
     if not (lo <= bmi <= hi):
+        # 숫자를 두 자리로 적는다. 48.03 을 "48.0" 으로 보여주면 경계가 48.0 인데
+        # 왜 막혔는지 알 수 없다. 그리고 **이 경계는 임상 기준이 아니다** —
+        # 학습 표본이 본 범위일 뿐이다. 검사 필요성은 진료지침을 가리킨다 (D-057).
         raise 적용대상아님(
-            f"체질량지수가 {bmi:.1f} 로 계산되는데, 학습 표본은 {lo}~{hi} 범위만 "
-            "보았습니다. 그 밖에서는 모델이 본 적 없는 값을 밀어 넣는 셈이어서 "
-            "확률을 믿을 수 없습니다. "
-            + ("체질량지수가 높은 것 자체가 검사를 받아볼 이유이니, 의료기관에서 "
-               "혈당 검사를 받아보시기를 권합니다." if bmi > hi else
-               "키와 몸무게를 다시 확인해 주세요."))
+            f"이 입력은 모델의 적용 범위를 벗어나 확률을 표시할 수 없습니다. "
+            f"계산된 체질량지수는 {bmi:.2f} 이고, 이 모델이 학습한 범위는 "
+            f"{lo:.1f}~{hi:.1f} 입니다. 그 밖에서는 모델이 본 적 없는 값을 "
+            f"밀어 넣는 셈이 되어 확률을 믿을 수 없습니다. "
+            f"{hi:.1f} 은 **이 모델의 입력 경계이고 임상 기준이 아닙니다.** "
+            + ("검사가 필요한지는 임상 기준을 따릅니다 — 2025 대한당뇨병학회 "
+               "진료지침은 위험인자가 있는 19세 이상 성인, 또는 35세 이상 모든 "
+               "성인에게 혈당 검사를 권고합니다. 의료진과 상의하세요."
+               if bmi > hi else "키와 몸무게를 다시 확인해 주세요."))
 
     # ── 흡연: 두 질문. '피운 적 없다' 면 두 번째를 건너뛰고 8(비해당) ────
     ever = _pick(EVER, a.get("smoked_ever"), "흡연 경험")

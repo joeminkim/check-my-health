@@ -103,6 +103,15 @@ with TestClient(api.app, raise_server_exceptions=False) as c:
     chk(f"칸을 하나씩 빼면 전부 400", 세다 == len(없애볼칸),
         f"({세다}/{len(없애볼칸)})")
 
+    # JSON 정수는 자리수 제한이 없다. float() 가 내는 OverflowError 는
+    # ValueError 가 아니어서 전에는 500 이 나갔다 — D-057.
+    세다 = 0
+    for k in ("age", "height_cm", "weight_kg"):
+        for v in (10**400, -(10**400), 10**500):
+            r = c.post("/api/predict", json={**정상, k: v})
+            세다 += (r.status_code == 400)
+    chk("아주 큰 JSON 정수도 400", 세다 == 9, f"({세다}/9)")
+
     이상한값 = [["남"], {"a": 1}, True, None, 3.14, [], {}]
     세다 = 0
     for k in ("sex", "dm_dx", "drink_freq", "smoked_ever"):
