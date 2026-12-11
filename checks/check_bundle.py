@@ -72,15 +72,21 @@ chk("prep/data.py 를 보내지 않는다", "prep/data.py" not in 올라감)
 chk("컴파일 캐시(.pyc)를 보내지 않는다", not [f for f in 올라감 if f.endswith(".pyc")],
     f"({[f for f in 올라감 if f.endswith('.pyc')][:2]})" if any(f.endswith('.pyc') for f in 올라감) else "")
 
-보내야할것 = ["api/index.py", "prep/app_input.py", "prep/model.py", "prep/features.py",
-              "models/dm_risk_v1.onnx", "models/dm_risk_v1.json", "pyproject.toml",
-              "public/index.html", ".python-version", "checks/check_deploy.py"]
-못가는것 = [p for p in 보내야할것 if p not in 올라감]
-chk("보내야 할 파일은 전부 올라간다", not 못가는것, f"(빠진 것 {못가는것})" if 못가는것 else
-    f"({len(보내야할것)}개 전부)")
+# **올라갈 파일 목록은 이것과 정확히 같아야 한다.** 포함 관계가 아니라 같음이다.
+# 처음에는 "보내야 할 것이 전부 있나" 만 봤다. 그것은 **한쪽 방향만 보는 검산**이다 —
+# public/ 이나 prep/ 에 파일이 하나 생기면 올라가는 수가 늘어도 통과한다.
+# 새 CSS·JS 를 추가할 때는 이 목록에도 같이 적는다. 적는 것을 잊으면 검산이 막는다.
+보낼것 = {"api/index.py", "prep/app_input.py", "prep/model.py", "prep/features.py",
+          "models/dm_risk_v1.onnx", "models/dm_risk_v1.json", "pyproject.toml",
+          "public/index.html", ".python-version", "checks/check_deploy.py"}
 
-print(f"\n{ok}/{ok + bad} 통과")
-sys.exit(1 if bad else 0)
+못가는것 = sorted(보낼것 - set(올라감))
+chk("보내야 할 파일은 전부 올라간다", not 못가는것, f"(빠진 것 {못가는것})" if 못가는것 else
+    f"({len(보낼것)}개 전부)")
+
+예상밖 = sorted(set(올라감) - 보낼것)
+chk("목록에 없는 파일은 올라가지 않는다", not 예상밖,
+    f"({len(예상밖)}개 예상 밖: {예상밖[:3]})" if 예상밖 else f"({len(올라감)}개 전부 목록에 있다)")
 
 print(f"\n{ok}/{ok + bad} 통과")
 sys.exit(1 if bad else 0)
