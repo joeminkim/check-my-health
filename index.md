@@ -86,7 +86,7 @@ python_modeling/
 | `check_codebook_vs_md.py` | 코드북 csv ↔ IV장 md: 변수의 코드·뜻이 양방향으로 일치하는지 |
 | `check_data_vs_codebook.py` | 실제 데이터 ↔ 코드북: 지침서에 없는 값이 나오는지, 모든 열이 코드북에 있는지 |
 | `check_no_leakage.py` | **금지 열이 입력에 들어가지 않는지** (12개 검사) |
-| `check_model_load.py` | 저장된 모델의 로드 검산이 실제로 막는지. `python3 -O` 에서도 같아야 한다 |
+| `check_model_load.py` | 저장된 모델의 로드 검산이 실제로 막는지 — 확률 틀기·키 지우기·줄 줄이기·**NaN·inf**. `python3 -O` 에서도 같아야 한다 |
 | `check_app_path.py` | **앱 경로와 자료 경로가 같은 입력을 만드는지** — 9,124명 전원 대조 + 가족력 손 사례 |
 | `check_drink_recode.py` | 음주 빈도를 실수(주당 일수)로 쓰든 정수(원자료 코드)로 쓰든 모델이 같은지 — D-052 |
 | `check_onnx.py` | **커밋된** `.onnx` 가 sklearn 과 같은 확률을 내는지, 보기 밖 값에서 여전히 멈추는지 — D-054 |
@@ -103,7 +103,7 @@ python3 checks/check_no_leakage.py     # 12/12
 python3 checks/check_drink_recode.py   # 8/8
 python3 checks/check_onnx.py           # 8/8
 python3 checks/check_eligibility.py    # 7/7
-python3 checks/check_api.py            # 33/33
+python3 checks/check_api.py            # 60/60
 python3 checks/check_model_load.py     # 5/5
 python3 checks/check_app_path.py       # 21/21
 python3 prep/app_input.py              # 34/34

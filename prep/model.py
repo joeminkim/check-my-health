@@ -28,9 +28,11 @@ import pandas as pd
 
 # **sklearn 과 data 는 최상위에서 import 하지 않는다.** 둘 다 학습에만 쓰인다.
 #
-#   sklearn — scipy 를 끌고 오면서 둘이 154 MB 다. 예측에는 한 줄도 안 쓰이는데
-#     Vercel 서버리스 함수 상한 250 MB 를 넘긴다 (sklearn 경로 270 MB vs
-#     ONNX 경로 197 MB). 배포는 .onnx 와 onnxruntime 만 가져간다 — D-056.
+#   sklearn — scipy 를 끌고 오면서 둘이 154 MB 다. 예측에는 한 줄도 안 쓰이는다.
+#     sklearn 경로 270 MB vs ONNX 경로 197 MB. (둘 다 Vercel 의 Python 상한
+#     500 MB 안에는 들어간다 — 들어가느냐가 아니라 **덜 가져가느냐**의 문제다.
+#     cold start 와 버전 묶임이 걸려 있다.) 배포는 .onnx 와 onnxruntime 만
+#     가져간다 — D-056.
 #   data   — 원자료를 읽는 코드다. **배포에 갈 이유가 없고 가면 안 된다.**
 #     함수 안으로 넣으면 배포된 코드가 그 경로에 닿을 수 없다.
 #
@@ -52,7 +54,12 @@ ELEVEN = CONT + BIN + CAT          # 주 모델 — 앱 12칸
 NINE   = [c for c in ELEVEN if c not in ("binge", "drink_week")]   # 비교 모델
 BASE   = ["age", "bmi"]            # 기준선
 
-AGE_CAP = 80                       # 원자료가 80에서 잘려 있다 — D-050
+AGE_CAP = 80
+
+# 학습 표본이 실제로 본 체질량지수 범위. 관측값 12.46~47.96 을 바깥으로 반올림했다.
+# 이 밖은 **오타가 아니라 모델이 본 적 없는 사람**이다 — 앱은 적용 대상 아님으로
+# 막는다 (D-057). 자료가 바뀌면 아래 cohort() 의 assert 에서 걸린다.
+BMI_RANGE = (12.4, 48.0)                       # 원자료가 80에서 잘려 있다 — D-050
 
 # 보기 목록을 **변수를 만든 규칙에서** 가져온다. 자료에서 뽑으면 평가에 쓸 자료까지
 # 들여다보는 셈이고, 처음 보는 코드가 새 보기인지 잘못된 값인지 구별할 수 없다.
@@ -128,6 +135,8 @@ def cohort():
     X, y = X[keep].reset_index(drop=True), y[keep]
     assert len(X) == 9124 and int(y.sum()) == 1210, f"{len(X)}명 · 양성 {int(y.sum())}명"
     assert X.age.max() <= AGE_CAP, f"나이 최댓값 {X.age.max()} — 상한 {AGE_CAP} 가 틀렸다"
+    assert BMI_RANGE[0] <= X.bmi.min() and X.bmi.max() <= BMI_RANGE[1], \
+        f"체질량지수 {X.bmi.min():.2f}~{X.bmi.max():.2f} — 못 박은 {BMI_RANGE} 밖이다"
     for v in CONT + BIN:
         assert X[v].isna().sum() == 0, f"{v} 에 결측이 있다"
     for v, cs in CATS.items():
@@ -215,6 +224,35 @@ def save(name=NAME, cols=ELEVEN):
     return pipe, meta
 
 
+def verify_probabilities(got, want, n_expected, tol, where=""):
+    """저장 당시의 확률과 지금의 확률을 대조한다. 어긋나면 ValueError.
+
+    **같은지 묻기 전에 셋을 먼저 본다.** 셋을 빠뜨리면 통과할 수 없는 검산이 아니라
+    **실패할 수 없는 검산**이 된다 — D-049 §6.
+
+      1. 개수가 맞나. 한 줄만 남겨 두면 "한 줄이 맞다" 만 확인하게 된다.
+      2. 모두 유한한가. NaN 이 섞이면 `abs(got-want).max()` 가 NaN 이 되고
+         **`NaN >= tol` 은 False** 라서 통과한다. "틀리면 멈춘다" 가
+         "모르면 통과한다" 로 뒤집힌다.
+      3. 그 다음에 허용 오차.
+
+    `assert` 를 쓰지 않는다 — `python -O` 가 assert 를 지워 검산이 통째로 사라진다.
+    """
+    got, want = np.asarray(got, dtype=float), np.asarray(want, dtype=float)
+    tag = f"{where} " if where else ""
+    if not (got.size == want.size == n_expected):
+        raise ValueError(f"{tag}검산용 확률 개수가 {got.size}·{want.size} 다 — "
+                         f"{n_expected} 이어야 한다")
+    for nm, v in (("지금 계산한", got), ("저장된 기대", want)):
+        if not np.isfinite(v).all():
+            raise ValueError(f"{tag}{nm} 확률에 유한하지 않은 값이 있다 "
+                             f"({v[~np.isfinite(v)].tolist()[:3]})")
+    off = float(np.abs(got - want).max())
+    if off >= tol:
+        raise ValueError(f"{tag}확률이 {off:.3e} 어긋난다 (허용 {tol:.0e})")
+    return off
+
+
 def load_meta(name=NAME):
     """메타데이터만 읽는다. **모델 객체를 만들지 않는다.**
 
@@ -286,17 +324,17 @@ def load(name=NAME, verify=True):
         for k in ("검산용 입력", "검산용 기대 확률"):
             if k not in meta:
                 raise ValueError(f"{name}.json 에 '{k}' 가 없다 — 검산할 수 없다")
-        rows, want = meta["검산용 입력"], np.array(meta["검산용 기대 확률"])
+        rows = meta["검산용 입력"]
         n = len(check_rows(meta["입력"]))
-        if not (len(rows) == len(want) == n):
-            raise ValueError(f"{name}.json 의 검산용 줄 수가 {len(rows)}·{len(want)} 다 — {n} 이어야 한다")
-        got = predict(pipe, pd.DataFrame(rows), meta["입력"])
-        off = float(np.abs(got - want).max())
-        if off >= 1e-9:
+        if len(rows) != n:
+            raise ValueError(f"{name}.json 의 검산용 입력이 {len(rows)}줄이다 — {n}줄이어야 한다")
+        try:
+            verify_probabilities(predict(pipe, pd.DataFrame(rows), meta["입력"]),
+                                 meta["검산용 기대 확률"], n, 1e-9, name)
+        except ValueError as e:
             raise ValueError(
-                f"{name} 을 되읽은 확률이 저장할 때와 다르다 (최대 차이 {off:.3g}). "
-                f"저장: {meta['버전']} · 지금: sklearn {_sklearn_version()}, "
-                f"numpy {np.__version__}, pandas {pd.__version__}")
+                f"{e}  ·  저장: {meta['버전']} · 지금: sklearn {_sklearn_version()}, "
+                f"numpy {np.__version__}, pandas {pd.__version__}") from None
     return pipe, meta
 
 

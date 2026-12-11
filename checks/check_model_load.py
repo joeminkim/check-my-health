@@ -46,7 +46,7 @@ got = M.predict(pipe, __import__("pandas").DataFrame(meta["검산용 입력"]), 
 off = float(np.abs(got - np.array(meta["검산용 기대 확률"])).max())
 chk("합성 입력 6줄이 기대 확률과 같다", off < 1e-9, f"최대 차이 {off:.3g}")
 
-print("\n[검산이 실제로 막나 — 셋 다 막아야 한다]")
+print("\n[검산이 실제로 막나 — 전부 막아야 한다]")
 chk("확률을 1e-6 틀리게 하면 막는다",
     with_meta(lambda m: m["검산용 기대 확률"].__setitem__(0, m["검산용 기대 확률"][0] + 1e-6)) is not None)
 chk("기대 확률 키를 지우면 막는다",
@@ -54,6 +54,13 @@ chk("기대 확률 키를 지우면 막는다",
 chk("줄 수를 1개로 줄이면 막는다",
     with_meta(lambda m: (m.__setitem__("검산용 입력", m["검산용 입력"][:1]),
                          m.__setitem__("검산용 기대 확률", m["검산용 기대 확률"][:1]))) is not None)
+
+# **NaN 함정.** abs(got-want).max() 가 NaN 이면 `NaN >= tol` 은 False 라서
+# 통과한다. "틀리면 멈춘다" 가 "모르면 통과한다" 로 뒤집힌다 — D-057.
+for 이름, 값 in [("NaN", float("nan")), ("inf", float("inf")), ("-inf", float("-inf"))]:
+    e = with_meta(lambda m, v=값: m["검산용 기대 확률"].__setitem__(0, v))
+    chk(f"기대 확률에 {이름} 을 넣으면 막는다", e is not None,
+        f"({type(e).__name__}: {str(e)[:50]})" if e else "❌ 통과시킨다")
 
 print(f"\n{ok}/{ok + bad} 통과")
 sys.exit(1 if bad else 0)

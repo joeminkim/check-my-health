@@ -1,9 +1,10 @@
 """당뇨 위험 예측 API.
 
 **sklearn 을 쓰지 않는다.** 예측은 `models/dm_risk_v1.onnx` 와 `onnxruntime` 으로만
-한다. 이유는 용량이다 — sklearn 경로는 scipy 까지 270 MB 로 Vercel 서버리스 함수
-상한 250 MB 를 넘고, ONNX 경로는 197 MB 다 (D-056). 그래서 이 파일은
-`prep/model.py` 에서 `prepare`·`onnx_predict`·`load_meta` 만 가져온다.
+한다. sklearn 경로는 scipy 까지 270 MB, ONNX 경로는 197 MB 다 — 둘 다 Vercel 의
+Python 상한 500 MB 안에 들지만, **덜 가져가면 cold start 가 짧고 버전에 묶이지
+않는다** (D-056). 그래서 이 파일은 `prep/model.py` 에서
+`prepare`·`onnx_predict`·`load_meta`·`verify_probabilities` 만 가져온다.
 
 **원자료를 읽는 코드에 닿지 않는다.** `prep/data.py` 는 import 하지 않으며,
 `prep/model.py` 안에서도 함수 안에서만 import 된다. `checks/check_api.py` 가
@@ -56,12 +57,19 @@ def _warm() -> None:
         meta = M.load_meta()
         if not ONNX.exists():
             raise FileNotFoundError(f"{ONNX.name} 이 없다")
+        for k in ("입력", "검산용 입력", "검산용 기대 확률"):
+            if k not in meta:
+                raise ValueError(f"메타데이터에 '{k}' 가 없다 — 검산할 수 없다")
         cols = meta["입력"]
-        want = np.array(meta["검산용 기대 확률"])
-        got = M.onnx_predict(ONNX, pd.DataFrame(meta["검산용 입력"]), cols)
-        off = float(np.abs(got - want).max())
-        if off >= TOL:
-            raise ValueError(f"검산용 확률이 {off:.2e} 어긋난다 (허용 {TOL:.0e})")
+        rows = meta["검산용 입력"]
+        n = len(M.check_rows(cols))           # 몇 줄이어야 하는지는 코드가 정한다
+        if len(rows) != n:
+            raise ValueError(f"검산용 입력이 {len(rows)}줄이다 — {n}줄이어야 한다")
+        # **`load()` 와 같은 함수를 쓴다.** 전에는 비슷한 코드를 베껴 썼고,
+        # 베낀 쪽의 결함(NaN 이면 통과)까지 함께 옮겨졌다 — D-057.
+        off = M.verify_probabilities(
+            M.onnx_predict(ONNX, pd.DataFrame(rows), cols),
+            meta["검산용 기대 확률"], n, TOL, "시작 검산")
         STATE.update(ready=True, why=None, meta=meta,
                      load_ms=round((time.perf_counter() - t0) * 1000, 1))
         log.info("모델 준비 완료 %sms · 검산 최대 차이 %.2e", STATE["load_ms"], off)

@@ -28,7 +28,7 @@ import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).parent))
 import features as F                                      # noqa: E402
-from model import AGE_CAP, ELEVEN                         # noqa: E402
+from model import AGE_CAP, BMI_RANGE, ELEVEN              # noqa: E402
 
 # ── 보기 → 원자료 코드. 명세의 표를 그대로 옮긴다 ──────────────────────────
 SEX    = {"남": 1.0, "여": 2.0}
@@ -47,6 +47,11 @@ DM_DX = {"없다": 0, "있다": 1, "모른다": 9}   # DE1_dg·DE1_31·DE1_32 �
 PREG  = {"아니오": 0, "예": 1, "모른다": 9}    # HE_DPRG — 여성에게만 묻는다
 
 MIN_AGE = 19                                               # 학습 대상자 정의
+
+# 키·몸무게의 물리적 한계. 이 밖은 **오타**다 — 학습 범위와 다른 이야기다.
+# (학습 표본은 키 130.7~193.0cm · 몸무게 30.6~141.8kg 이었다.)
+HT_RANGE = (50.0, 250.0)
+WT_RANGE = (10.0, 400.0)
 
 
 class 거부(ValueError):
@@ -75,7 +80,13 @@ def _pick(table, value, field):
     """보기 표에서 고른다. 칸이 아예 없으면 value 가 None 이 되어 여기서 걸린다 —
     `a["x"]` 로 읽으면 KeyError 가 그대로 새어 나가 스택 트레이스가 사용자에게 간다.
     HTTP 로 들어오는 폼은 칸을 빼먹을 수 있으므로 `a.get()` 으로 읽는다."""
-    if value not in table:
+    try:
+        inside = value in table
+    except TypeError:
+        # 배열·딕셔너리는 해시가 안 되어 `in` 이 TypeError 를 낸다. 그대로 두면
+        # 500 이 나간다 — JSON 으로 아무 형태나 들어올 수 있으므로 여기서 받는다.
+        raise 입력오류(f"{field}: 값이 글자나 숫자가 아니다 ({type(value).__name__})")
+    if not inside:
         raise 입력오류(f"{field}: '{value}' 는 보기에 없다. 가능한 답 — {list(table)}")
     return table[value]
 
@@ -122,6 +133,13 @@ def check_eligible(a: dict) -> None:
 
     나이 상한 80은 막는 조건이 아니다. 원자료가 80에서 잘려 있어 83세를 80으로
     넣는 것이고, 그 사람을 내보내지는 않는다 — D-050.
+
+    **체질량지수 범위는 여기서 보지 않는다.** 그것도 `적용대상아님` 이지만
+    `cohort_mask()` 의 조건이 아니라 **학습 자료가 실제로 본 범위**의 문제이고,
+    보려면 키·몸무게가 필요하다. 이 함수를 네 칸(나이·성별·당뇨 진단·임신)으로
+    끝내면 **대상에서 빠진 사람을 검사할 때** 그 네 칸만 만들어 넣을 수 있다
+    (`checks/check_eligibility.py`). 그래서 체질량지수는 `to_model()` 이
+    계산한 직후에 본다 — D-057.
     """
     age = _positive(a.get("age"), "나이", whole=True)
     if age < MIN_AGE:
@@ -148,6 +166,23 @@ def check_eligible(a: dict) -> None:
                 "임신 중에는 혈당 판정 기준이 다르고, 학습에서도 제외했습니다.")
 
 
+
+def _range(value, field, lo_hi, unit):
+    """양의 유한한 숫자이고, 물리적으로 가능한 범위 안인지 본다.
+
+    범위를 보지 않으면 키 1cm 가 통과하고 **체질량지수 780,000** 이 되는데,
+    모델은 멈추지 않고 **확률 1.0 을 돌려준다.** 범주형은
+    `handle_unknown="error"` 가 지켜 주지만 **연속형에는 그런 장치가 없다** —
+    표준화하고 계수를 곱하면 시그모이드가 그냥 포화한다. 오류가 아니라
+    "100% 입니다" 로 나가는 것이 더 나쁘다 — D-057.
+    """
+    v = _positive(value, field)
+    lo, hi = lo_hi
+    if not (lo <= v <= hi):
+        raise 입력오류(f"{field}: {lo:g}~{hi:g}{unit} 사이여야 한다 ({v:g}{unit})")
+    return v
+
+
 def to_model(a: dict) -> pd.DataFrame:
     """앱의 답 한 사람 → 모델 입력 11개 한 줄. 모르는 값은 NaN 으로 남긴다.
 
@@ -159,8 +194,22 @@ def to_model(a: dict) -> pd.DataFrame:
     age_in = min(age, AGE_CAP)        # 원자료가 80에서 잘려 있다 — D-050
 
     # ── 키·몸무게 ───────────────────────────────────────────────────────
-    ht = _positive(a.get("height_cm"), "키")
-    wt = _positive(a.get("weight_kg"), "몸무게")
+    # 두 단계로 막는다. **성격이 다르다** — 키 1cm 는 오타이고(400),
+    # 체질량지수 88 은 실재하지만 학습이 본 적 없는 값이다(422). 범주형은
+    # handle_unknown="error" 가 지키지만 연속형에는 그런 장치가 없어서,
+    # 가드가 없으면 시그모이드가 포화해 **"확률 1.0" 이 200 으로 나간다** — D-057.
+    ht = _range(a.get("height_cm"), "키", HT_RANGE, "cm")
+    wt = _range(a.get("weight_kg"), "몸무게", WT_RANGE, "kg")
+    bmi = float(F.body_mass_index(ht, wt))
+    lo, hi = BMI_RANGE
+    if not (lo <= bmi <= hi):
+        raise 적용대상아님(
+            f"체질량지수가 {bmi:.1f} 로 계산되는데, 학습 표본은 {lo}~{hi} 범위만 "
+            "보았습니다. 그 밖에서는 모델이 본 적 없는 값을 밀어 넣는 셈이어서 "
+            "확률을 믿을 수 없습니다. "
+            + ("체질량지수가 높은 것 자체가 검사를 받아볼 이유이니, 의료기관에서 "
+               "혈당 검사를 받아보시기를 권합니다." if bmi > hi else
+               "키와 몸무게를 다시 확인해 주세요."))
 
     # ── 흡연: 두 질문. '피운 적 없다' 면 두 번째를 건너뛰고 8(비해당) ────
     ever = _pick(EVER, a.get("smoked_ever"), "흡연 경험")
@@ -168,8 +217,8 @@ def to_model(a: dict) -> pd.DataFrame:
 
     # ── 약: 진단이 '없다' 면 건너뛰고 8(비해당) ─────────────────────────
     def dx_med(dx_key, med_key, label):
-        dx = _pick(YESNO, a[dx_key], f"{label} 진단")
-        med = 8 if dx == YESNO["없다"] else _pick(MED, a[med_key], f"{label} 약")
+        dx = _pick(YESNO, a.get(dx_key), f"{label} 진단")
+        med = 8 if dx == YESNO["없다"] else _pick(MED, a.get(med_key), f"{label} 약")
         return dx, med
 
     htn_dx, htn_med = dx_med("htn_dx", "htn_med", "고혈압")
@@ -183,7 +232,7 @@ def to_model(a: dict) -> pd.DataFrame:
     smoke_raw = pd.DataFrame({"bs1_1": [float(ever)], "bs3_1": [float(now)]})
     row = {
         "age":        age_in,
-        "bmi":        float(F.body_mass_index(ht, wt)),
+        "bmi":        bmi,
         "sex":        _pick(SEX, a.get("sex"), "성별"),
         "htn_dx":     float(F._yes_no(pd.Series([float(htn_dx)])).iloc[0]),
         "htn_med":    float(F.taking_medication(pd.Series([float(htn_med)])).iloc[0]),

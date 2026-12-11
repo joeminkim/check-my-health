@@ -42,7 +42,9 @@ import model as M                                            # noqa: E402
             htn_dx="있다", htn_med="복용", dyslip_dx="없다", dyslip_med=None,
             drink_freq="주2-3회", binge_freq="월1회")
 
-with TestClient(api.app) as c:
+# raise_server_exceptions=False 로 둔다. 기본값이면 서버 안의 예외가 그대로
+# 올라와 테스트가 터지므로, **500 이 나는 것을 볼 수 없다.**
+with TestClient(api.app, raise_server_exceptions=False) as c:
     print("\n[준비 상태]")
     h = c.get("/healthz")
     chk("/healthz 200", h.status_code == 200, f"({h.status_code})")
@@ -88,6 +90,46 @@ with TestClient(api.app) as c:
         chk(f"{why} → 400", r.status_code == 400, f"({r.status_code})")
         chk(f"{why} → 확률 칸이 없다", "probability" not in r.json())
 
+    print("\n[500 이 새지 않는다 — 전부 400]")
+    # 빠진 칸과 JSON 의 아무 타입. 전에는 a[dx_key] 가 KeyError 를, _pick 의
+    # `value not in table` 이 unhashable TypeError 를 내서 500 이 나갔다 — D-057.
+    없애볼칸 = ["age", "sex", "height_cm", "weight_kg", "dm_dx", "dm_family",
+                "smoked_ever", "smoking_now", "htn_dx", "htn_med",
+                "dyslip_dx", "drink_freq", "binge_freq"]
+    세다 = 0
+    for k in 없애볼칸:
+        r = c.post("/api/predict", json={x: v for x, v in 정상.items() if x != k})
+        세다 += (r.status_code == 400)
+    chk(f"칸을 하나씩 빼면 전부 400", 세다 == len(없애볼칸),
+        f"({세다}/{len(없애볼칸)})")
+
+    이상한값 = [["남"], {"a": 1}, True, None, 3.14, [], {}]
+    세다 = 0
+    for k in ("sex", "dm_dx", "drink_freq", "smoked_ever"):
+        for v in 이상한값:
+            r = c.post("/api/predict", json={**정상, k: v})
+            세다 += (r.status_code == 400)
+    chk("배열·딕셔너리·불리언을 넣으면 전부 400", 세다 == 4 * len(이상한값),
+        f"({세다}/{4*len(이상한값)})")
+
+    print("\n[체질량지수 — 확률 1.0 이 나가지 않는다]")
+    # 범주형은 handle_unknown="error" 가 지키지만 연속형에는 그런 장치가 없다.
+    # 키 1cm → BMI 780,000 → 시그모이드 포화 → 확률 1.0 이 200 으로 나갔다.
+    for ht, wt, want, why in [(1.0, 78.0, 400, "키가 물리적으로 불가능"),
+                              (0.01, 78.0, 400, "키가 0 에 가까움"),
+                              (300.0, 78.0, 400, "키가 너무 큼"),
+                              (172.0, 5.0, 400, "몸무게가 불가능"),
+                              (150.0, 200.0, 422, "BMI 88.9 — 학습 범위 밖"),
+                              (200.0, 40.0, 422, "BMI 10.0 — 학습 범위 밖"),
+                              (172.0, 78.0, 200, "정상")]:
+        r = c.post("/api/predict", json={**정상, "height_cm": ht, "weight_kg": wt})
+        b = r.json()
+        chk(f"{why} → {want}", r.status_code == want, f"({r.status_code})")
+        if want != 200:
+            chk(f"{why} → 확률 칸이 없다", "probability" not in b)
+    r = c.post("/api/predict", json={**정상, "height_cm": 1.0})
+    chk("확률 1.0 이 나가지 않는다", r.json().get("probability") is None)
+
     r = c.post("/api/predict", content=b"not json")
     chk("JSON 이 아니면 400", r.status_code == 400, f"({r.status_code})")
     r = c.post("/api/predict", json=[1, 2, 3])
@@ -104,17 +146,30 @@ with TestClient(api.app) as c:
     finally:
         api.STATE.clear(); api.STATE.update(saved)
 
-    print("\n[검산이 실패하면 준비 완료라고 하지 않는다]")
+    print("\n[시작 검산이 망가진 메타데이터를 통과시키지 않는다]")
+    # NaN 이 가장 위험하다 — abs(got-want).max() 가 NaN 이면 `NaN >= TOL` 이
+    # False 라서 "틀리면 멈춘다" 가 "모르면 통과한다" 로 뒤집힌다 — D-057.
     real = M.load_meta
-    M.load_meta = lambda *a, **k: {**real(), "검산용 기대 확률":
-                                   [x + 1e-3 for x in real()["검산용 기대 확률"]]}
-    try:
-        api._warm()
-        chk("확률이 어긋나면 ready=False", api.STATE["ready"] is False,
-            f"({str(api.STATE['why'])[:50]})")
-    finally:
-        M.load_meta = real
-        api._warm()
+    깨뜨리기 = {
+        "확률을 1e-3 틀기":   lambda m: {**m, "검산용 기대 확률": [x + 1e-3 for x in m["검산용 기대 확률"]]},
+        "기대값에 NaN":       lambda m: {**m, "검산용 기대 확률": [float("nan")] + m["검산용 기대 확률"][1:]},
+        "기대값에 inf":       lambda m: {**m, "검산용 기대 확률": [float("inf")] + m["검산용 기대 확률"][1:]},
+        "한 줄만 남기기":      lambda m: {**m, "검산용 입력": m["검산용 입력"][:1],
+                                          "검산용 기대 확률": m["검산용 기대 확률"][:1]},
+        "기대값 칸 지우기":    lambda m: {k: v for k, v in m.items() if k != "검산용 기대 확률"},
+        "입력 칸 지우기":      lambda m: {k: v for k, v in m.items() if k != "검산용 입력"},
+    }
+    for why, f in 깨뜨리기.items():
+        M.load_meta = lambda *a, **k: f(real())
+        try:
+            api._warm()
+            chk(f"{why} → ready=False", api.STATE["ready"] is False,
+                f"({str(api.STATE['why'])[:48]})" if not api.STATE["ready"] else "❌ 통과시킨다")
+            if not api.STATE["ready"]:
+                chk(f"{why} → /healthz 503", c.get("/healthz").status_code == 503)
+        finally:
+            M.load_meta = real
+    api._warm()
     chk("되돌리면 다시 ready=True", api.STATE["ready"] is True)
 
 print(f"\n{ok}/{ok + bad} 통과")
