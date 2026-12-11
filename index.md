@@ -21,6 +21,9 @@ python_modeling/
 ├── eda/            주피터 노트북 (대상자 흐름 · 타겟 · 기준선 비교)
 ├── models/         저장된 모델과 메타데이터
 ├── api/            배포용 FastAPI (api/index.py 가 Vercel 진입점)
+├── public/         정적 화면 (지금은 일부러 빈 페이지)
+├── pyproject.toml  배포 설정 단일 출처 — 진입점·의존성 고정·파이썬 3.12
+├── .vercelignore   허용 목록. **원자료가 올라가지 않게 막는다**
 ├── checks/         검산 코드
 ├── html/           최신 발표용 HTML
 ├── archive/        지난 단계 문서 (참고용)
@@ -94,7 +97,7 @@ python_modeling/
 | `check_eligibility.py` | **앱의 적용 대상 게이트가 학습 대상자 정의와 같은지** — 원자료 13,194명 양방향 — D-055 |
 | `_reverse.py` | 원자료 → 앱 답 역변환. 검산 둘이 함께 쓴다. 실행하지 않는다 |
 | `check_api.py` | **API 응답** — 400/422/503 을 가르는지, 적용 대상 아닌 사람에게 확률 칸이 없는지, sklearn 이 안 올라왔는지 — D-056 |
-| `check_deploy.py` | **배포 번들만으로 도는지** — sklearn·scipy·joblib·data 를 막아 놓고 전체 경로를 돌린다. 빌드 때 돌려 실패하면 배포를 막는다 — D-058 |
+| `check_deploy.py` | **배포 번들만으로 도는지 + 원자료가 올라가지 않는지** — sklearn·scipy·joblib·data 를 막고 전체 경로를 돌리고, `.vercelignore` 허용 목록과 의존성 고정을 검사한다. 빌드 때 돈다 — D-058·D-060 |
 
 각 스크립트 맨 위에 "예상 출력"이 적혀 있다. 그 밖의 결과가 나오면 새로 확인할 것.
 

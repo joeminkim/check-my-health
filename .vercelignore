@@ -1,0 +1,22 @@
+# **Vercel CLI 는 .gitignore 를 읽지 않는다.** 기본 제외는 node_modules·.git·
+# .next·.vercel·.env 뿐이고 data/ 는 거기 없다. 이 파일이 없으면
+# **682MB 원자료(data/raw)가 그대로 올라간다.**
+#
+# 그래서 허용 목록 방식으로 쓴다 — 먼저 전부 막고, 보낼 것만 되돌린다.
+# 금지 목록 방식이면 새 폴더가 생길 때마다 막는 줄을 기억해야 하고,
+# 한 번 잊으면 올라간다. 허용 목록은 잊으면 배포가 깨질 뿐이다.
+#
+# **주 경로는 이 파일이 아니라 Git 연결 배포다.** 그쪽은 빌드 환경이 커밋된
+# 파일만 보므로 data/ 가 .gitignore 에 있는 것으로 이미 막힌다. 이 파일은
+# CLI 로 올릴 때를 위한 두 번째 겹이다 — D-060.
+
+/*
+
+!api
+!prep
+!models/dm_risk_v1.onnx
+!models/dm_risk_v1.json
+!public
+!pyproject.toml
+!checks/check_deploy.py          # 빌드 때 도는 검산 한 개만
+!.python-version
