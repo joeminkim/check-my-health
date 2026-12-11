@@ -252,6 +252,22 @@ def drink_days_per_week(d):
     return out.where(~(d.bd1_11 == 8), 0.0)
 
 
+def body_mass_index(height_cm, weight_kg):
+    """체질량지수. 값을 직접 받으므로 앱이 가짜 원자료 행을 만들지 않아도 된다.
+
+    키가 0 이면 무한대가 되고 **음수는 제곱에 부호가 사라져 조용히 통과한다** —
+    앱은 넘기기 전에 양의 유한한 숫자인지 확인한다 (D-050).
+    """
+    return weight_kg / (np.asarray(height_cm, dtype=float) / 100) ** 2
+
+
+def binge_frequency(code):
+    """7잔 이상 음주 빈도. 1~5 는 그대로, 8(비해당)은 1(전혀 없음), 그 밖(9·빈칸)은 NaN."""
+    c = np.asarray(code, dtype=float)
+    out = np.where((c >= 1) & (c <= 5), c, np.where(c == 8, 1.0, np.nan))
+    return float(out) if out.ndim == 0 else out
+
+
 def diabetes_family_history(d):
     """0 없음 · 1 있음 · NaN 모름.
 
@@ -312,7 +328,7 @@ def build(d):
     out = pd.DataFrame(index=d.index)
     out["age"]   = d.age
     out["sex"]   = d.sex                                  # 1 남 · 2 여
-    out["bmi"]   = d.he_wt / (d.he_ht / 100) ** 2
+    out["bmi"]   = body_mass_index(d.he_ht, d.he_wt)
     out["waist"] = d.he_wc
 
     out["smoking"]    = smoking_status(d)                 # 0 비흡연 1 과거 2 현재
@@ -321,8 +337,7 @@ def build(d):
 
     out["drink_week"] = drink_days_per_week(d)
     out["drinks"]     = drinks_per_occasion(d)
-    out["binge"]      = d.bd2_31.where(d.bd2_31 <= 5).fillna(
-                            pd.Series(np.where(d.bd2_31 == 8, 1.0, np.nan), index=d.index))
+    out["binge"]      = binge_frequency(d.bd2_31)
 
     out["activity_min"]  = activity_minutes(d)
     out["strength_days"] = (d.be5_1.where(d.be5_1 <= 6) - 1).where(
