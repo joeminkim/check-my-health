@@ -251,6 +251,19 @@ def drink_days_per_week(d):
     out = d.bd1_11.map(PER_WEEK)
     return out.where(~(d.bd1_11 == 8), 0.0)
 
+def drink_frequency(d):
+    """1년간 음주 빈도. **원자료 코드를 그대로 쓴다.** 8(비해당·평생 비음주)은
+    1(최근 1년간 전혀)로 묶는다. 9(모름)와 빈칸은 결측으로 남긴다.
+
+    주당 일수로 환산하지 않는 이유 — 이 변수는 원핫 인코딩되므로 모델이
+    **보기의 정체만 보고 숫자의 크기를 쓰지 않는다.** 환산하면 0.11666666666666667
+    같은 실수 범주가 생겨서 (ㄱ) 표에 적은 반올림값 0.117 을 기대값으로 쓰면
+    인코더가 거부하고 (ㄴ) ONNX 변환기가 실수 범주를 받지 않는다.
+
+    주당 일수는 Lee 2012 점수가 **숫자로** 쓰므로 drink_days_per_week() 에 남겨둔다.
+    """
+    return d.bd1_11.map({1: 1.0, 2: 2.0, 3: 3.0, 4: 4.0, 5: 5.0, 6: 6.0, 8: 1.0})
+
 
 def body_mass_index(height_cm, weight_kg):
     """체질량지수. 값을 직접 받으므로 앱이 가짜 원자료 행을 만들지 않아도 된다.
@@ -335,7 +348,7 @@ def build(d):
     out["cigarettes"] = cigarettes_per_day(d)
     out["ecigarette"] = _yes_no(d.bs12_1, yes=1, no=2)
 
-    out["drink_week"] = drink_days_per_week(d)
+    out["drink_week"] = drink_frequency(d)       # 원자료 코드. 환산 안 함 — D-052
     out["drinks"]     = drinks_per_occasion(d)
     out["binge"]      = binge_frequency(d.bd2_31)
 

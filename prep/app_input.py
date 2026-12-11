@@ -5,7 +5,7 @@
 경계는 이렇게 나눈다.
   · **앱의 답을 해석하는 일**(보기 → 원자료 코드, 나이 상한)은 여기에 둔다.
   · **코드를 모델 값으로 바꾸는 일**은 `features.py` 의 함수를 **그대로 부른다** —
-    `smoking_status()` · `drink_days_per_week()` · `binge_frequency()` ·
+    `smoking_status()` · `drink_frequency()` · `binge_frequency()` ·
     `body_mass_index()` · `taking_medication()` · `_yes_no()`.
 
 예측은 `model.predict()` 로만 한다. 이 모듈이 돌려주는 표를 거기에 넘긴다.
@@ -111,7 +111,7 @@ def to_model(a: dict) -> pd.DataFrame:
         "smoking":    float(F.smoking_status(smoke_raw).iloc[0]),
         "dm_family":  _pick(FAMILY, a["dm_family"], "가족력"),
         "binge":      F.binge_frequency(binge),
-        "drink_week": float(F.drink_days_per_week(
+        "drink_week": float(F.drink_frequency(
                           pd.DataFrame({"bd1_11": [float(drink)]})).iloc[0]),
     }
     return pd.DataFrame([row])[ELEVEN]
@@ -177,7 +177,7 @@ if __name__ == "__main__":
     print("\n[건너뛰기]")
     x = to_model({**보통, "drink_freq": "전혀", "binge_freq": None})
     chk("음주 '전혀' → 7잔 묻지 않고 1", float(x.binge.iloc[0]) == 1.0
-        and float(x.drink_week.iloc[0]) == 0.0)
+        and float(x.drink_week.iloc[0]) == 1.0)
     x = to_model({**보통, "smoked_ever": "없다", "smoking_now": None})
     chk("'피운 적 없다' → 현재 묻지 않고 비흡연 0", float(x.smoking.iloc[0]) == 0.0)
     x = to_model({**보통, "htn_dx": "없다", "htn_med": None})
