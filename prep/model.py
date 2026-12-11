@@ -61,6 +61,28 @@ CATS = {
 UNKNOWN = -1.0
 
 
+def check_rows(cols=ELEVEN) -> pd.DataFrame:
+    """검산용 표준 입력 여섯 줄. **자료에서 뽑지 않고 보기 목록에서 만든다** —
+    실제 사람이 아니므로 메타데이터에 그대로 적어 공개할 수 있다.
+
+    경계를 일부러 밟는다. 나이 상한 80, 모름(-1) 전부, 음주 환산의 부동소수값.
+    """
+    rows = [
+        # age  bmi  sex htn_dx htn_med dys_dx dys_med smoking dm_family binge drink_week
+        (19,  12.5, 1, 0, 0, 0, 0,  0.0,  0.0, 1.0, 0.0),            # 가장 어리고 마른
+        (80,  48.0, 2, 1, 1, 1, 1,  2.0,  1.0, 5.0, 5.5),            # 나이 상한·가장 뚱뚱
+        (50,  24.0, 1, 0, 0, 0, 0, -1.0, -1.0, -1.0, -1.0),          # 모름 전부
+        (35,  22.0, 2, 1, 0, 0, 0,  1.0,  0.0, 2.0, 0.5 / 30 * 7),   # 월 1회 미만
+        (65,  27.5, 1, 0, 0, 1, 1,  2.0,  1.0, 3.0, 3.0 / 30 * 7),   # 월 2~4회
+        (45,  30.0, 2, 0, 0, 0, 0,  0.0, -1.0, 4.0, 2.5),            # 주 2~3회
+    ]
+    df = pd.DataFrame(rows, columns=ELEVEN)
+    for v, cs in CATS.items():                       # 못 박은 보기 안인지 확인한다
+        extra = set(df[v]) - set(cs)
+        assert not extra, f"검산용 입력의 {v} 가 보기 밖이다: {sorted(extra)}"
+    return df[list(cols)]
+
+
 def make(cols=ELEVEN) -> Pipeline:
     """고른 입력만 받아 로지스틱까지 이어지는 한 덩어리."""
     blocks = []
@@ -150,7 +172,13 @@ def save(name=NAME, cols=ELEVEN):
         "모름 값": UNKNOWN,
         "모델이 보는 열": int(pipe.named_steps["준비"].transform(prepare(X, cols)).shape[1]),
         "평균 예측확률": round(float(p.mean()), 6),
-        "확률 합(검산용)": round(float(p.sum()), 4),
+        "확률 합": round(float(p.sum()), 4),
+        "확률 합이란": ("로지스틱 회귀를 절편 포함 최대우도로 적합하면 예측확률의 합이 "
+                        f"실제 양성 수와 같아진다. 양성 {int(y.sum())}명과의 차이는 수렴 오차다. "
+                        "합이 같아도 사람별 확률은 다를 수 있으므로 재현 판정에는 쓰지 않는다."),
+        "검산용 입력": check_rows(cols).to_dict("records"),
+        "검산용 기대 확률": [round(float(v), 12)
+                              for v in predict(pipe, check_rows(cols), cols)],
         "버전": {"sklearn": sklearn.__version__, "numpy": np.__version__,
                   "pandas": pd.__version__},
         "성적은 이 모델의 것이 아니다": (
@@ -163,10 +191,24 @@ def save(name=NAME, cols=ELEVEN):
     return pipe, meta
 
 
-def load(name=NAME):
+def load(name=NAME, verify=True):
+    """불러오고 **검산한다.** 자료가 없는 곳(앱)에서도 되도록 표준 입력을 쓴다.
+
+    라이브러리 버전이 달라지면 같은 파일이 다르게 되읽힐 수 있다. 저장할 때
+    적어 둔 여섯 줄의 기대 확률과 대조하면 자료 없이도 그것을 잡는다.
+    """
     import joblib
-    return joblib.load(STORE / f"{name}.joblib"), \
-           json.loads((STORE / f"{name}.json").read_text())
+    pipe = joblib.load(STORE / f"{name}.joblib")
+    meta = json.loads((STORE / f"{name}.json").read_text())
+    if verify and "검산용 기대 확률" in meta:
+        want = np.array(meta["검산용 기대 확률"])
+        got  = predict(pipe, pd.DataFrame(meta["검산용 입력"]), meta["입력"])
+        off  = np.abs(got - want).max()
+        assert off < 1e-9, (
+            f"{name} 을 되읽은 확률이 저장할 때와 다르다 (최대 차이 {off:.3g}). "
+            f"저장: {meta['버전']} · 지금: sklearn {sklearn.__version__}, "
+            f"numpy {np.__version__}, pandas {pd.__version__}")
+    return pipe, meta
 
 
 def predict(pipe, df, cols=None):

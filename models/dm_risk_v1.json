@@ -1,11 +1,11 @@
 {
   "name": "dm_risk_v1",
   "만든 날": "2026-12-11",
-  "저장할 때의 HEAD": "e427630",
+  "저장할 때의 HEAD": "2001a55",
   "학습 코드 해시": {
     "prep/data.py": "71b23514d454",
     "prep/features.py": "dda65c9b0ded",
-    "prep/model.py": "76dfa3aebfe7"
+    "prep/model.py": "73d8bbad199a"
   },
   "학습한 사람": 9124,
   "양성": 1210,
@@ -26,7 +26,96 @@
   "모름 값": -1.0,
   "모델이 보는 열": 27,
   "평균 예측확률": 0.132617,
-  "확률 합(검산용)": 1209.9953,
+  "확률 합": 1209.9953,
+  "확률 합이란": "로지스틱 회귀를 절편 포함 최대우도로 적합하면 예측확률의 합이 실제 양성 수와 같아진다. 양성 1210명과의 차이는 수렴 오차다. 합이 같아도 사람별 확률은 다를 수 있으므로 재현 판정에는 쓰지 않는다.",
+  "검산용 입력": [
+    {
+      "age": 19,
+      "bmi": 12.5,
+      "sex": 1,
+      "htn_dx": 0,
+      "htn_med": 0,
+      "dyslip_dx": 0,
+      "dyslip_med": 0,
+      "smoking": 0.0,
+      "dm_family": 0.0,
+      "binge": 1.0,
+      "drink_week": 0.0
+    },
+    {
+      "age": 80,
+      "bmi": 48.0,
+      "sex": 2,
+      "htn_dx": 1,
+      "htn_med": 1,
+      "dyslip_dx": 1,
+      "dyslip_med": 1,
+      "smoking": 2.0,
+      "dm_family": 1.0,
+      "binge": 5.0,
+      "drink_week": 5.5
+    },
+    {
+      "age": 50,
+      "bmi": 24.0,
+      "sex": 1,
+      "htn_dx": 0,
+      "htn_med": 0,
+      "dyslip_dx": 0,
+      "dyslip_med": 0,
+      "smoking": -1.0,
+      "dm_family": -1.0,
+      "binge": -1.0,
+      "drink_week": -1.0
+    },
+    {
+      "age": 35,
+      "bmi": 22.0,
+      "sex": 2,
+      "htn_dx": 1,
+      "htn_med": 0,
+      "dyslip_dx": 0,
+      "dyslip_med": 0,
+      "smoking": 1.0,
+      "dm_family": 0.0,
+      "binge": 2.0,
+      "drink_week": 0.11666666666666667
+    },
+    {
+      "age": 65,
+      "bmi": 27.5,
+      "sex": 1,
+      "htn_dx": 0,
+      "htn_med": 0,
+      "dyslip_dx": 1,
+      "dyslip_med": 1,
+      "smoking": 2.0,
+      "dm_family": 1.0,
+      "binge": 3.0,
+      "drink_week": 0.7000000000000001
+    },
+    {
+      "age": 45,
+      "bmi": 30.0,
+      "sex": 2,
+      "htn_dx": 0,
+      "htn_med": 0,
+      "dyslip_dx": 0,
+      "dyslip_med": 0,
+      "smoking": 0.0,
+      "dm_family": -1.0,
+      "binge": 4.0,
+      "drink_week": 2.5
+    }
+  ],
+  "검산용 기대 확률": [
+    0.002230920191,
+    0.98847179457,
+    0.070830655969,
+    0.031489374865,
+    0.46861592549,
+    0.187925109108
+  ],
   "버전": {
     "sklearn": "1.2.2",
     "numpy": "1.26.4",
