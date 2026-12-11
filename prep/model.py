@@ -200,14 +200,22 @@ def load(name=NAME, verify=True):
     import joblib
     pipe = joblib.load(STORE / f"{name}.joblib")
     meta = json.loads((STORE / f"{name}.json").read_text())
-    if verify and "검산용 기대 확률" in meta:
-        want = np.array(meta["검산용 기대 확률"])
-        got  = predict(pipe, pd.DataFrame(meta["검산용 입력"]), meta["입력"])
-        off  = np.abs(got - want).max()
-        assert off < 1e-9, (
-            f"{name} 을 되읽은 확률이 저장할 때와 다르다 (최대 차이 {off:.3g}). "
-            f"저장: {meta['버전']} · 지금: sklearn {sklearn.__version__}, "
-            f"numpy {np.__version__}, pandas {pd.__version__}")
+    if verify:
+        # assert 를 쓰지 않는다. python -O 는 assert 를 지워 검산이 통째로 사라진다.
+        for k in ("검산용 입력", "검산용 기대 확률"):
+            if k not in meta:
+                raise ValueError(f"{name}.json 에 '{k}' 가 없다 — 검산할 수 없다")
+        rows, want = meta["검산용 입력"], np.array(meta["검산용 기대 확률"])
+        n = len(check_rows(meta["입력"]))
+        if not (len(rows) == len(want) == n):
+            raise ValueError(f"{name}.json 의 검산용 줄 수가 {len(rows)}·{len(want)} 다 — {n} 이어야 한다")
+        got = predict(pipe, pd.DataFrame(rows), meta["입력"])
+        off = float(np.abs(got - want).max())
+        if off >= 1e-9:
+            raise ValueError(
+                f"{name} 을 되읽은 확률이 저장할 때와 다르다 (최대 차이 {off:.3g}). "
+                f"저장: {meta['버전']} · 지금: sklearn {sklearn.__version__}, "
+                f"numpy {np.__version__}, pandas {pd.__version__}")
     return pipe, meta
 
 
