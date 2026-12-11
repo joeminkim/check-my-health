@@ -15,6 +15,7 @@ fit_full 의 모델은 2022–2023년의 누구로도 채점할 수 없다 — �
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import subprocess
 import sys
@@ -105,12 +106,23 @@ def fit_full(cols=ELEVEN):
     return make(cols).fit(prepare(X, cols), y), X, y
 
 
+# 모델을 결정하는 파일 셋. 이 셋이 같으면 같은 모델이 나온다.
+CODE = ["prep/data.py", "prep/features.py", "prep/model.py"]
+
+
 def _git():
+    """저장할 때의 HEAD. **학습 코드가 이 커밋에 들어 있다는 뜻은 아니다** —
+    저장이 커밋보다 먼저이면 코드 없는 커밋을 가리킨다. 그래서 아래 해시를 함께 적는다."""
     try:
         return subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=HERE,
                               capture_output=True, text=True, check=True).stdout.strip()
     except Exception:
         return None
+
+
+def _code_hash():
+    """학습 코드의 내용 해시. 커밋 순서와 무관하게 '무엇으로 만들었나'를 가리킨다."""
+    return {f: hashlib.sha256((HERE / f).read_bytes()).hexdigest()[:12] for f in CODE}
 
 
 def save(name=NAME, cols=ELEVEN):
@@ -129,7 +141,8 @@ def save(name=NAME, cols=ELEVEN):
     meta = {
         "name": name,
         "만든 날": str(date.today()),
-        "git": _git(),
+        "저장할 때의 HEAD": _git(),
+        "학습 코드 해시": _code_hash(),
         "학습한 사람": int(len(X)),
         "양성": int(y.sum()),
         "입력": list(cols),
@@ -142,7 +155,8 @@ def save(name=NAME, cols=ELEVEN):
                   "pandas": pd.__version__},
         "성적은 이 모델의 것이 아니다": (
             "전원을 보고 학습했으므로 2022-2023년의 누구로도 채점할 수 없다. "
-            "교차검증 Brier 0.10409 는 같은 절차로 만든 모델들의 성적이다."),
+            "같은 입력·같은 전처리로 돌린 교차검증 값을 성적으로 쓴다 — "
+            "숫자는 eda/04_baseline.ipynb 에 있다."),
     }
     (STORE / f"{name}.json").write_text(
         json.dumps(meta, ensure_ascii=False, indent=2) + "\n")
@@ -153,6 +167,18 @@ def load(name=NAME):
     import joblib
     return joblib.load(STORE / f"{name}.joblib"), \
            json.loads((STORE / f"{name}.json").read_text())
+
+
+def predict(pipe, df, cols=None):
+    """**예측은 이 함수로만 한다.** `pipe.predict_proba(df)` 를 직접 부르면 안 된다.
+
+    `features.build()` 의 결과에는 범주형 결측이 NaN 으로 남아 있고, 인코더는
+    보기를 못 박아 두었으므로 NaN 을 만나면 멈춘다
+    (`ValueError: Found unknown categories [nan]`). `prepare()` 가 NaN 을 '모름'(-1)
+    으로 바꾼 뒤에야 예측이 된다. 그 두 단계를 떼어 쓰면 어디선가 빠뜨린다.
+    """
+    cols = list(pipe.named_steps["준비"].feature_names_in_) if cols is None else list(cols)
+    return pipe.predict_proba(prepare(df, cols))[:, 1]
 
 
 if __name__ == "__main__":
