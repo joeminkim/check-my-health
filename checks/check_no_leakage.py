@@ -9,7 +9,10 @@
 
 읽는 범위: 2022·2023년만 (docs/test_set_policy.md).
 
-2026-12-11 기준 예상 출력: 검산 9개 모두 통과, 모델 입력 18개 / 허용 43개
+2026-12-11 기준 예상 출력: 검산 12개 모두 통과, 모델 입력 18개 / 허용 43개
+
+읽기와 대상·정답은 prep/data.py 가 맡는다. 그 안에서 연도가 {2022, 2023} 인지,
+공표 판정 결과와 사람 단위로 같은지, 연도별 대상·양성 수가 맞는지 확인한다.
 """
 import sys
 import warnings
@@ -20,6 +23,7 @@ import pandas as pd
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "prep"))
+import data as D
 import features as F
 
 # 정답을 만드는 데 쓴 열. 입력에 하나라도 있으면 모델은 정답을 베껴 쓴다.
@@ -34,34 +38,15 @@ SUSPECT = ["glu", "hba1c", "chol", "_tg", "sbp", "dbp", "_bp",
 EXEMPT = {"he_hpfh1", "he_hpfh2", "he_hpfh3",   # 고혈압 가족력 — 설문이다
           "he_hlfh1", "he_hlfh2", "he_hlfh3"}   # 고지혈증 가족력 — 설문이다
 
-RAW   = str(ROOT / "data/raw/hn{y}_all.sas7bdat")
-CACHE = ROOT / "data/interim/hn2223.parquet"
-YEARS = (22, 23)
-
-
-def load():
-    import os
-    src = max(os.path.getmtime(RAW.format(y=y)) for y in YEARS)
-    if CACHE.exists() and CACHE.stat().st_mtime > src:
-        return pd.read_parquet(CACHE)
-    frames = []
-    for y in YEARS:
-        t = pd.read_sas(RAW.format(y=y), encoding="cp949")
-        t.columns = [c.lower() for c in t.columns]
-        t["year"] = 2000 + y
-        frames.append(t)
-    return pd.concat(frames, ignore_index=True)
-
-
 def main():
-    d = load()
-    d.columns = [c.lower() for c in d.columns]
+    # prep/data.py 가 읽으면서 연도와 연도별 대상·양성 수를 확인한다.
+    # 대상자 수만 보면 정답 기준이 바뀐 것을 놓친다 — 110 을 111 로 바꾸면
+    # 대상자는 그대로이고 양성만 줄어든다.
+    c, y = D.load_cohort()
 
-    OK, DX = [0, 1, 8], ["de1_dg", "de1_31", "de1_32"]
-    cohort = ((d.age >= 19) & d.he_dprg.isna() & d[DX].isin(OK).all(axis=1)
-              & ~((d.de1_dg == 1) | (d.de1_31 == 1) | (d.de1_32 == 1))
-              & d.he_fst.notna() & (d.he_fst >= 8) & d.he_hba1c.notna())
-    X = F.build(d[cohort])
+    # 허용 목록에 적힌 열만 넘긴다. 전체를 넘기면 변환 코드가 허용 목록 밖
+    # 열을 읽어도 막을 장치가 없다.
+    X = F.build(c[list(F.ALLOW)])
 
     checks = []
 
@@ -76,8 +61,8 @@ def main():
        not (set(F.ALLOW) & set(F.HOLD)),
        sorted(set(F.ALLOW) & set(F.HOLD)))
     ok("허용 목록의 모든 열이 자료에 있다",
-       not (set(F.ALLOW) - set(d.columns)),
-       sorted(set(F.ALLOW) - set(d.columns)))
+       not (set(F.ALLOW) - set(c.columns)),
+       sorted(set(F.ALLOW) - set(c.columns)))
 
     # --- 2차 방어: 만들어진 입력 ---
     ok("모델 입력에 금지된 열이 없다",
@@ -95,10 +80,29 @@ def main():
                      if v not in EXEMPT and any(s in v for s in SUSPECT))
     ok("허용 목록에 피검사처럼 보이는 이름이 없다", not suspect, suspect)
 
-    # --- 사람 수가 변하지 않았는지 ---
-    ok("입력을 만들어도 사람 수가 그대로다", len(X) == int(cohort.sum()),
-       f"{len(X)} vs {int(cohort.sum())}")
+    # --- 사람 수와 정답 ---
+    ok("입력을 만들어도 사람 수가 그대로다", len(X) == len(c), f"{len(X)} vs {len(c)}")
     ok("분석 대상이 9,256명이다", len(X) == 9256, len(X))
+    ok("양성이 1,242명이다", int(y.sum()) == 1242, int(y.sum()))
+    ok("연도가 2022·2023년뿐이다", set(c.year.unique()) == {2022, 2023},
+       sorted(c.year.unique()))
+
+    # --- 범주형 입력의 값 목록 ---
+    # 최솟값·최댓값만 보면 성별에 99 가 들어가도 "최대 99" 로만 보이고,
+    # 가족력의 모름 845명을 전부 "없음" 으로 채워도 0 과 1 그대로다.
+    CATEGORIES = {"sex": ({1, 2}, 0), "smoking": ({0, 1, 2}, 99),
+                  "ecigarette": ({0, 1}, 99), "dm_family": ({0, 1}, 845),
+                  "htn_dx": ({0, 1}, 0), "htn_med": ({0, 1}, 0),
+                  "dyslip_dx": ({0, 1}, 0), "dyslip_med": ({0, 1}, 0),
+                  "binge": ({1, 2, 3, 4, 5}, 95)}
+    wrong = []
+    for v, (allowed, n_na) in CATEGORIES.items():
+        seen, got = set(X[v].dropna().unique()), int(X[v].isna().sum())
+        if seen - allowed:
+            wrong.append(f"{v} 값 {sorted(seen - allowed)}")
+        if got != n_na:
+            wrong.append(f"{v} 모름 {got:,}≠{n_na:,}")
+    ok(f"범주형 {len(CATEGORIES)}개의 값 목록과 모름 수가 맞다", not wrong, wrong)
 
     print(f"모델 입력 {X.shape[1]}개 · 허용 {len(F.ALLOW)}개 · 보류 {len(F.HOLD)}개 "
           f"· 금지 {len(F.DENY)}개 · {len(X):,}명\n")
