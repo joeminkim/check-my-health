@@ -120,14 +120,34 @@ AUC 차이 검정은 Hanley–McNeil, 네 비교 모두 p < 0.05.
 Lee YH, et al. *Diabetes Care* 2012;35:1723–1730. 국민건강영양조사 2001·2005 자료.
 
 - **6개 변수**: 나이, 당뇨 가족력, 고혈압 과거력, 허리둘레, 흡연, 음주
-- 나이(<35 / 35–44 / ≥45), 허리둘레(50·75백분위로 3구간), 음주는 다단계(0–3점). 나머지는 0/1
+- **배점표** (Table 2, 2026-12-11 확인):
+
+| 항목 | 배점 | β |
+|---|---|---|
+| 나이 | 35 미만 0 / 35–44 **2** / 45 이상 **3** | 1.068 / 1.305 |
+| 당뇨 가족력 | 없음 0 / 있음 **1** | 0.621 |
+| 고혈압 | 없음 0 / 있음 **1** | 0.417 |
+| 허리둘레 | 남 <84 · 여 <77 → 0 / 남 84–89.9 · 여 77–83.9 → **2** / 남 ≥90 · 여 ≥84 → **3** | 0.779 / 1.161 |
+| 흡연 | 비흡연·과거흡연 0 / 현재흡연 **1** | 0.386 |
+| 음주 | 하루 평균 1잔 미만 0 / 1–4.9잔 **1** / 5잔 이상 **2** | 0.493 / 0.795 |
+
+  절편 β = −5.608. 구간을 정할 때 허리둘레는 50·75 백분위를 썼지만 **표에는 고정 cm 값**으로 실려 있어 그대로 쓴다.
+
+  ⚠️ 이전 판에 "음주는 다단계(0–3점)"라고 적혀 있었는데 **틀렸다. 0–2점이다.** 본문의 "scores of 0–3"은 나이·허리둘레·음주 **세 변수를 묶어** 말한 것이다. 본문 텍스트만 보고 구조를 추론한 것이 틀린 사례다.
 - 만점 11점, 개발 표본 **AUC 0.730**
 - 컷오프 ≥5점: 참가자의 약 47%가 고위험. **민감도 81% / 특이도 54% / PPV 6% / NPV 99%**
 - 타겟은 **미진단 당뇨**다. 전단계가 아니다
 
 **중요한 발견 — 허리둘레가 BMI를 밀어냈다.** 허리둘레와 BMI를 함께 넣은 로지스틱 회귀에서 **BMI는 유의하지 않았다** (β = −0.105 for BMI ≥23, −0.066 for BMI ≥25, 둘 다 p > 0.5). 그래서 최종 모델에서 BMI를 빼고 허리둘레만 남겼다.
 
-⚠️ **배점표 자체는 아직 확인하지 못했다.** PMC 공개본에서 Table 2가 이미지로만 제공된다. `knhanes_확인사항.md` 2번에 미해결로 남아 있는 그대로다. 위 내용(변수 6개·만점 11점·구간 구분·AUC·컷오프 성능)은 **본문 텍스트에서 확인한 것**이고, 변수별 점수 숫자는 미확인이다.
+✅ **배점표는 2026-12-11에 확보했다.** 두 경로가 독립적으로 찾아 숫자가 일치했고, 합계가 본문에서 따로 확인한 "만점 11점"과 맞는다.
+
+**남은 것은 9기 문항 매핑 두 가지다** (D-039).
+
+1. **고혈압 정의에 검진 혈압이 들어 있다.** 원문은 "diagnosed by a physician, blood pressure ≥140/90 mmHg, or taking antihypertensive medication"으로, 입력에서 뺀 `HE_HP`와 같은 정의다. **두 버전으로 채점한다** — 원 점수(`HE_HP`)와 앱 적용판(`DI1_dg`). 두 점수의 차이가 "모르는 고혈압 656명이 주는 정보량"이다.
+2. **음주 단위가 9기 설문과 다르다.** 논문은 하루 평균 잔 수를 쓰고 9기는 빈도와 한 번 양을 구간으로 묻는다. **Lee 2012도 국민건강영양조사 자료를 썼으므로 원 저자들이 이미 이 환산을 했다** — 임의로 정하기 전에 본문의 환산 규칙을 확인한다.
+
+흡연에 작은 불일치가 있다 — Table 2는 "현재 흡연"인데 그림 1 질문에는 "**매일**"이 들어간다. 간헐 흡연자의 처리 근거를 남긴다. 그림 1 자가채점표는 **모르는 항목에 0점**을 주도록 명시하는데, 이 규칙은 Lee 기준선에만 적용하고 우리 모델의 가족력 "모름"은 별도 범주로 유지한다(D-038).
 
 ### 2-3. Park 2022 — 안정시 심박수 전용 연구
 
@@ -262,7 +282,7 @@ Choi 2023:
 
 | # | 내용 | 확인 방법 |
 |---|---|---|
-| 1 | Lee 2012의 **변수별 배점 숫자** | PMC Table 2가 이미지. 출판사 PDF 또는 도서관 접근 필요. `knhanes_확인사항.md` 2번과 같은 항목 |
+| 1 | ~~Lee 2012의 변수별 배점 숫자~~ → **해소 (2026-12-11).** 남은 것은 **9기 문항 매핑** — 음주 환산 규칙(원문 확인 필요)과 고혈압 정의 두 버전 채점 (D-039) |
 | 2 | `HE_HP`가 입력 후보 42개의 "공개 파생변수 4개"에 들어 있는지 | 명단이 `data_dictionary.md` 5-3절에 없다. **들어 있으면 입력에서 빼야 한다** (4-3절). `DI1_dg`는 후보에 있음을 확인했다 |
 | 3 | 그림 1-2.1 NNS의 연령대별 정확한 값 | 진료지침 PDF 22쪽 그림을 직접 판독 |
 | 4 | 전단계 타겟 한국인 설문·계측 모델이 정말 없는지 | 2014년 다층퍼셉트론 논문 전문 확보 |
@@ -276,7 +296,7 @@ Choi 2023:
 
 - 대한당뇨병학회. [당뇨병 진료지침 제9판 (2025)](https://diabetes.or.kr/bbs/download.php?code=guide&number=1522) — 표 1-2.1(22쪽), 그림 1-2.1(22쪽), 권고 2 해설(23쪽). PDF 직접 확인
 - Choi SG, Oh M, Park DH, Lee B, Lee YH, Jee SH, Jeon JY. [Comparisons of the prediction models for undiagnosed diabetes between machine learning versus traditional statistical methods](https://www.ncbi.nlm.nih.gov/pmc/articles/PMC10421881/). *Sci Rep* 2023;13:13101. doi:10.1038/s41598-023-40170-0 — 전문 확인 (표 2–5, SHAP 서술)
-- Lee YH, Bang H, Kim HC, Kim HM, Park SW, Kim DJ. [A simple screening score for diabetes for the Korean population](https://www.ncbi.nlm.nih.gov/pmc/articles/PMC3402268/). *Diabetes Care* 2012;35:1723–1730 — 본문 확인, **Table 2(배점)는 이미지로 미확인**
+- Lee YH, Bang H, Kim HC, Kim HM, Park SW, Kim DJ. [A simple screening score for diabetes for the Korean population](https://www.ncbi.nlm.nih.gov/pmc/articles/PMC3402268/). *Diabetes Care* 2012;35:1723–1730 — 본문 확인, **Table 2(배점) 2026-12-11 확인**
 - Park DH, Cho W, Lee YH, Jee SH, Jeon JY. [The predicting value of resting heart rate to identify undiagnosed diabetes in Korean adult](https://www.ncbi.nlm.nih.gov/pmc/articles/PMC9117096/). *Epidemiol Health* 2022;44:e2022009 — 초록·방법 확인
 
 참고로만 본 것 (전문 미확보):
