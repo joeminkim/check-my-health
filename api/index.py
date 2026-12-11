@@ -13,7 +13,15 @@ Python 상한 500 MB 안에 들지만, **덜 가져가면 cold start 가 짧고 
 **입력을 로그에 남기지 않는다.** 남기는 것은 상태 코드와 걸린 시간뿐이다.
 건강 문항 열넷은 본인 것이고, 우리가 보관할 이유가 없다.
 
-    uvicorn api.main:app --reload          로컬 실행
+    uvicorn api.index:app --reload         로컬 실행
+    python3 checks/check_deploy.py         배포 번들만으로 도는지 (빌드 때 돌린다)
+
+파일 이름이 `index.py` 인 이유 — Vercel 의 FastAPI 프리셋이 `api/index.py` 의
+`app` 을 진입점으로 자동 인식한다. 다른 파일에서 `app` 을 재수출만 하면
+`FASTAPI_ENTRYPOINT_NOT_FOUND` 가 난다는 보고가 있어, 재수출 대신 이름을 옮겼다.
+`vercel.json` 의 catch-all rewrite 는 쓰지 않는다 — `/(.*)` → `/api/index` 를
+걸면 FastAPI 가 모든 요청에서 `/api/index` 를 받아 **실제 라우트가 전부 404** 가
+된다는 보고가 여럿 있다 (D-059).
     python3 checks/check_api.py            검산
 """
 from __future__ import annotations

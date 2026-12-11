@@ -1,6 +1,0 @@
-# 배포에 가는 것. **sklearn 과 scipy 는 없다** — 예측에 쓰이지 않고 둘이 154 MB 다.
-# 들어가느냐의 문제가 아니라(Vercel Python 상한은 500 MB) 덜 가져가느냐의 문제다 — D-056.
-fastapi
-onnxruntime
-numpy
-pandas

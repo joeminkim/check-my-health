@@ -53,10 +53,10 @@ if 막힌것 != sorted(막을것):
 
 sys.path.insert(0, str(ROOT)); sys.path.insert(0, str(ROOT / "prep"))
 try:
-    import api.main as api
-    chk("api.main 이 import 된다", True)
+    import api.index as api
+    chk("api.index 이 import 된다", True)
 except ImportError as e:
-    chk("api.main 이 import 된다", False, f"({e})"); raise SystemExit(1)
+    chk("api.index 이 import 된다", False, f"({e})"); raise SystemExit(1)
 
 from fastapi.testclient import TestClient
 
@@ -84,12 +84,17 @@ with TestClient(api.app, raise_server_exceptions=False) as c:
     chk("입력 오류 → 400", r.status_code == 400, f"({r.status_code})")
 
 # ── 요구 파일이 막은 것을 담고 있지 않은지 ──────────────────────────────
-req = (ROOT / "api" / "requirements.txt").read_text().lower()
+req = (ROOT / "requirements.txt").read_text().lower()
 줄 = [l.split("#")[0].strip() for l in req.splitlines()]
 줄 = [l for l in 줄 if l]
 새어든것 = [l for l in 줄 if any(m in l for m in ("scikit", "sklearn", "scipy", "joblib"))]
-chk("api/requirements.txt 에 sklearn·scipy 가 없다", not 새어든것,
+chk("requirements.txt 에 sklearn·scipy 가 없다", not 새어든것,
     f"({새어든것})" if 새어든것 else f"({줄})")
+
+# **버전이 고정돼 있나.** 고정하지 않으면 배포마다 다른 조합이 깔린다 — D-053
+안고정 = [l for l in 줄 if "==" not in l]
+chk("배포 의존성 버전이 모두 고정돼 있다", not 안고정,
+    f"(고정 안 된 것 {안고정})" if 안고정 else f"({len(줄)}개)")
 
 onnx = ROOT / "models" / "dm_risk_v1.onnx"
 chk("배포에 가는 모델 파일이 있다", onnx.exists(),

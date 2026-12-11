@@ -28,7 +28,7 @@ def chk(label, cond, note=""):
 
 
 # ── 1. import 발자국 — 다른 것을 import 하기 전에 본다 ──────────────────
-import api.main as api                                      # noqa: E402
+import api.index as api                                      # noqa: E402
 
 print("[배포에 가서는 안 되는 것]")
 새어든것 = sorted({m for m in sys.modules if m.split(".")[0] in ("sklearn", "scipy", "data")})

@@ -20,6 +20,7 @@ python_modeling/
 ├── prep/           데이터 적재 · 입력 변환 · 모델 (앱이 쓰는 코드)
 ├── eda/            주피터 노트북 (대상자 흐름 · 타겟 · 기준선 비교)
 ├── models/         저장된 모델과 메타데이터
+├── api/            배포용 FastAPI (api/index.py 가 Vercel 진입점)
 ├── checks/         검산 코드
 ├── html/           최신 발표용 HTML
 ├── archive/        지난 단계 문서 (참고용)
@@ -105,7 +106,7 @@ python3 checks/check_drink_recode.py   # 8/8
 python3 checks/check_onnx.py           # 8/8
 python3 checks/check_eligibility.py    # 7/7
 python3 checks/check_api.py            # 61/61
-python3 checks/check_deploy.py         # 9/9   (배포 번들만으로)
+python3 checks/check_deploy.py         # 10/10 (배포 번들만으로 · 빌드 때)
 python3 checks/check_model_load.py     # 5/5
 python3 checks/check_app_path.py       # 21/21
 python3 prep/app_input.py              # 34/34
