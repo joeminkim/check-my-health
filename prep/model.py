@@ -194,6 +194,42 @@ def save(name=NAME, cols=ELEVEN):
     return pipe, meta
 
 
+def export_onnx(name=NAME, cols=None):
+    """저장된 파이프라인을 ONNX 로 내보낸다 — **빌드 단계다.**
+
+    배포에 가는 것은 `.onnx` 파일과 `onnxruntime` 뿐이고, 변환기(`skl2onnx`)는
+    개발 환경에만 있다. 그래서 sklearn 버전이 배포 환경의 파이썬 버전을 묶지 않는다.
+
+    **바이트가 재현되지 않는다.** skl2onnx 가 그래프 이름에 UUID 를 심어서, 같은
+    모델을 두 번 내보내면 32자가 다르다. 그러므로 **해시로 재현을 판정하지 않는다** —
+    `models/*.json` 의 검산용 기대 확률로 판정한다. 확률 합을 재현 판정에 쓰지 않는
+    것과 같은 이유다.
+
+    ColumnTransformer 가 열을 **이름으로** 고르므로 입력도 열마다 하나씩 준다.
+    한 덩어리 행렬로 주면 `Unable to find column name 'age' among names ['X']` 로 멈춘다.
+    """
+    import joblib
+    from skl2onnx import convert_sklearn
+    from skl2onnx.common.data_types import FloatTensorType
+
+    pipe, meta = load(name)
+    cols = meta["입력"] if cols is None else list(cols)
+    onx = convert_sklearn(
+        pipe, initial_types=[(c, FloatTensorType([None, 1])) for c in cols],
+        options={id(pipe.named_steps["모델"]): {"zipmap": False}})
+    blob = onx.SerializeToString()
+    (STORE / f"{name}.onnx").write_bytes(blob)
+    return STORE / f"{name}.onnx", blob
+
+
+def onnx_predict(path, df, cols):
+    """ONNX 파일로 예측한다. **sklearn 을 쓰지 않는다.** 배포가 쓰는 경로다."""
+    import onnxruntime as ort
+    sess = ort.InferenceSession(str(path), providers=["CPUExecutionProvider"])
+    d = prepare(df, cols)
+    return sess.run(None, {c: d[[c]].to_numpy(np.float32) for c in cols})[1][:, 1]
+
+
 def load(name=NAME, verify=True):
     """불러오고 **검산한다.** 자료가 없는 곳(앱)에서도 되도록 표준 입력을 쓴다.
 

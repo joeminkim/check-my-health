@@ -41,30 +41,7 @@ def chk(label, cond, note=""):
     print(f"  {'✅' if cond else '❌'} {label} {note}")
 
 
-# ── 원자료 → 앱 답. 검산 전용이다 ──────────────────────────────────────────
-EVER_BACK  = {1.0: "있다", 2.0: "있다", 3.0: "없다", 9.0: "모른다"}
-NOW_BACK   = {1.0: "매일", 2.0: "가끔", 3.0: "과거", 8.0: None, 9.0: "모른다"}
-DX_BACK    = {0.0: "없다", 1.0: "있다"}
-MED_BACK   = {1.0: "복용", 2.0: "복용", 3.0: "복용", 4.0: "복용", 5.0: "안함", 8.0: None}
-DRINK_BACK = {1.0: "전혀", 2.0: "월1회미만", 3.0: "월1회", 4.0: "월2-4회",
-              5.0: "주2-3회", 6.0: "주4회이상", 8.0: "전혀", 9.0: "모른다"}
-BINGE_BACK = {1.0: "전혀없음", 2.0: "월1회미만", 3.0: "월1회",
-              4.0: "주1회", 5.0: "거의매일", 8.0: None, 9.0: "모른다"}
-FAM_BACK   = {1.0: "있다", 0.0: "없다"}                     # NaN → "모른다"
-
-
-def as_answers(raw, fam):
-    """원자료 한 줄 → 앱 답 한 벌. fam 은 `build()` 가 만든 가족력 값이다."""
-    return dict(
-        age=float(raw.age), sex="남" if raw.sex == 1 else "여",
-        height_cm=float(raw.he_ht), weight_kg=float(raw.he_wt),
-        dm_family=FAM_BACK.get(fam, "모른다"),
-        smoked_ever=EVER_BACK[float(raw.bs1_1)],
-        smoking_now=NOW_BACK[float(raw.bs3_1)],
-        htn_dx=DX_BACK[float(raw.di1_dg)], htn_med=MED_BACK[float(raw.di1_2)],
-        dyslip_dx=DX_BACK[float(raw.di2_dg)], dyslip_med=MED_BACK[float(raw.di2_2)],
-        drink_freq=DRINK_BACK[float(raw.bd1_11)], binge_freq=BINGE_BACK[float(raw.bd2_31)],
-    )
+from _reverse import as_answers, dm_diagnosis   # noqa: E402
 
 
 ch, _ = D.load_cohort()

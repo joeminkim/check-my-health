@@ -1,6 +1,11 @@
-"""앱의 12칸 답 → 모델 입력 11개.
+"""앱의 답 → 모델 입력 11개, 그리고 적용 대상인지 판정.
+
+앱이 묻는 칸은 **모델에 들어가는 12칸 + 모델에 안 들어가는 2칸**이다. 뒤의 둘은
+확률을 계산하려고 묻는 게 아니라, **이 사람에게 모델을 써도 되는지** 가리려고 묻는다
+(당뇨 진단 이력 · 임신 — 임신은 여성에게만). 그래서 남성은 13칸, 여성은 14칸이다.
 
 **명세는 `docs/app_questions.md`.** 이 파일은 그 명세의 구현이고, 규칙을 새로 짓지 않는다.
+**적용 대상 조건의 출처는 `prep/data.py` 의 `cohort_mask()`.** 여기서 새로 정하지 않는다.
 
 경계는 이렇게 나눈다.
   · **앱의 답을 해석하는 일**(보기 → 원자료 코드, 나이 상한)은 여기에 둔다.
@@ -37,14 +42,39 @@ DRINK  = {"전혀": 1, "월1회미만": 2, "월1회": 3,
 BINGE  = {"전혀없음": 1, "월1회미만": 2, "월1회": 3,
           "주1회": 4, "거의매일": 5, "모른다": 9}                        # BD2_31
 
+# ── 적용 대상 판정용. 모델 입력이 아니다 ──────────────────────────────────
+DM_DX = {"없다": 0, "있다": 1, "모른다": 9}   # DE1_dg·DE1_31·DE1_32 를 한 칸으로 묻는다
+PREG  = {"아니오": 0, "예": 1, "모른다": 9}    # HE_DPRG — 여성에게만 묻는다
+
 MIN_AGE = 19                                               # 학습 대상자 정의
 
 
-class 입력오류(ValueError):
-    """사용자에게 되묻는다. 확률을 보여주지 않는다."""
+class 거부(ValueError):
+    """확률을 보여주지 않는다. 아래 둘 중 하나다."""
+
+
+class 입력오류(거부):
+    """답이 보기에 없거나 숫자가 아니다. **사용자에게 되묻는다.**"""
+
+
+class 적용대상아님(거부):
+    """답은 멀쩡하다. 이 사람에게 모델을 쓸 수 없다는 뜻이다.
+
+    앱은 입력오류와 **다르게** 다뤄야 한다. 되묻는 것은 틀린 응답이다 —
+    다시 입력해도 결과가 같고, 사용자는 자기가 뭘 잘못 적었는지 찾게 된다.
+    왜 쓸 수 없는지 설명하는 화면을 보여야 한다.
+
+    둘을 형제로 둔 이유. `적용대상아님` 을 `입력오류` 의 하위로 두면 기존
+    `except 입력오류` 가 그대로 돌아 편하지만, 앱이 두 경우에 같은 화면을
+    보여주는 실수를 코드가 막지 못한다. 공통 조상 `거부` 를 두고 갈라 놓으면
+    **둘 중 하나를 고르지 않고는 잡을 수 없다.**
+    """
 
 
 def _pick(table, value, field):
+    """보기 표에서 고른다. 칸이 아예 없으면 value 가 None 이 되어 여기서 걸린다 —
+    `a["x"]` 로 읽으면 KeyError 가 그대로 새어 나가 스택 트레이스가 사용자에게 간다.
+    HTTP 로 들어오는 폼은 칸을 빼먹을 수 있으므로 `a.get()` 으로 읽는다."""
     if value not in table:
         raise 입력오류(f"{field}: '{value}' 는 보기에 없다. 가능한 답 — {list(table)}")
     return table[value]
@@ -69,21 +99,72 @@ def _positive(value, field, whole=False):
     return v
 
 
-def to_model(a: dict) -> pd.DataFrame:
-    """12칸 답 한 사람 → 모델 입력 11개 한 줄. 모르는 값은 NaN 으로 남긴다."""
-    # ── 나이 ────────────────────────────────────────────────────────────
-    age = _positive(a["age"], "나이", whole=True)
+def check_eligible(a: dict) -> None:
+    """학습 대상자 정의 밖의 사람을 막는다. 통과하면 아무것도 돌려주지 않는다.
+
+    `prep/data.py` 의 `cohort_mask()` 는 일곱 조건으로 대상을 가린다. 그중
+    **셋만 여기서 막는다.**
+
+        막는다 — 사람에 관한 조건
+            age >= 19                            19세 이상
+            he_dprg.isna()                       임신 중이 아님
+            de1_* 로 진단받지 않음 · 알 수 있음    당뇨 진단 이력
+
+        막지 않는다 — 자료를 얻을 수 있었나에 관한 조건
+            he_fst.notna()                       채혈을 받았음
+            he_fst >= 8                          공복 8시간을 지켰음
+            he_hba1c.notna()                     당화혈색소가 측정됨
+
+    뒤의 셋을 막지 않는 이유 — **앱 사용자는 정의상 그 검사를 받지 않은 사람**이다.
+    받았다면 이 앱이 필요 없다. 다만 학습 표본이 '공복으로 와서 피를 뽑은 사람' 으로
+    한정돼 있다는 치우침은 남는다. 막을 수 없는 종류이므로 기록해 두고 2024년
+    평가에서 다시 본다 — D-055.
+
+    나이 상한 80은 막는 조건이 아니다. 원자료가 80에서 잘려 있어 83세를 80으로
+    넣는 것이고, 그 사람을 내보내지는 않는다 — D-050.
+    """
+    age = _positive(a.get("age"), "나이", whole=True)
     if age < MIN_AGE:
-        raise 입력오류(f"나이: 만 {MIN_AGE}세 이상만 쓸 수 있다 ({age:g}세)")
+        raise 적용대상아님(
+            f"만 {MIN_AGE}세 이상만 쓸 수 있습니다 (적으신 나이: {age:g}세). "
+            "10~18세는 혈액검사 수치는 있어도 당뇨 진단 여부를 확인할 수 없어 "
+            "학습에서 제외했습니다.")
+
+    dm = _pick(DM_DX, a.get("dm_dx"), "당뇨 진단")
+    if dm == DM_DX["있다"]:
+        raise 적용대상아님(
+            "이미 당뇨병 진단을 받으신 분께는 쓸 수 없습니다. 이 앱은 "
+            "'검사를 받아볼 만한지' 를 알려주는 것이고, 진단받은 분은 학습에서 "
+            "제외했습니다. 치료 중이시라면 담당 의료진의 안내를 따르세요.")
+    if dm == DM_DX["모른다"]:
+        raise 적용대상아님(
+            "당뇨병 진단을 받으셨는지 확인되지 않으면 쓸 수 없습니다. 학습에서도 "
+            "진단 여부가 불명인 사람을 제외했습니다.")
+
+    if _pick(SEX, a.get("sex"), "성별") == SEX["여"]:        # 남성에게는 묻지 않는다
+        if _pick(PREG, a.get("pregnant"), "임신") != PREG["아니오"]:
+            raise 적용대상아님(
+                "임신 중이시거나 임신 여부가 확인되지 않으면 쓸 수 없습니다. "
+                "임신 중에는 혈당 판정 기준이 다르고, 학습에서도 제외했습니다.")
+
+
+def to_model(a: dict) -> pd.DataFrame:
+    """앱의 답 한 사람 → 모델 입력 11개 한 줄. 모르는 값은 NaN 으로 남긴다.
+
+    **먼저 적용 대상인지 가린다.** 대상이 아니면 `적용대상아님` 으로 멈추고
+    입력을 만들지 않는다 — 쓸 수 없는 사람의 확률을 실수로 계산하지 못하게.
+    """
+    check_eligible(a)
+    age = _positive(a.get("age"), "나이", whole=True)
     age_in = min(age, AGE_CAP)        # 원자료가 80에서 잘려 있다 — D-050
 
     # ── 키·몸무게 ───────────────────────────────────────────────────────
-    ht = _positive(a["height_cm"], "키")
-    wt = _positive(a["weight_kg"], "몸무게")
+    ht = _positive(a.get("height_cm"), "키")
+    wt = _positive(a.get("weight_kg"), "몸무게")
 
     # ── 흡연: 두 질문. '피운 적 없다' 면 두 번째를 건너뛰고 8(비해당) ────
-    ever = _pick(EVER, a["smoked_ever"], "흡연 경험")
-    now  = 8 if ever == EVER["없다"] else _pick(NOW, a["smoking_now"], "현재 흡연")
+    ever = _pick(EVER, a.get("smoked_ever"), "흡연 경험")
+    now  = 8 if ever == EVER["없다"] else _pick(NOW, a.get("smoking_now"), "현재 흡연")
 
     # ── 약: 진단이 '없다' 면 건너뛰고 8(비해당) ─────────────────────────
     def dx_med(dx_key, med_key, label):
@@ -95,21 +176,21 @@ def to_model(a: dict) -> pd.DataFrame:
     dys_dx, dys_med = dx_med("dyslip_dx", "dyslip_med", "이상지질혈증")
 
     # ── 음주: '전혀' 면 7잔 문항을 건너뛰고 8(비해당) → 전처리가 1 로 바꾼다 ──
-    drink = _pick(DRINK, a["drink_freq"], "음주 빈도")
-    binge = 8 if drink == DRINK["전혀"] else _pick(BINGE, a["binge_freq"], "7잔 이상 빈도")
+    drink = _pick(DRINK, a.get("drink_freq"), "음주 빈도")
+    binge = 8 if drink == DRINK["전혀"] else _pick(BINGE, a.get("binge_freq"), "7잔 이상 빈도")
 
     # ── 코드 → 모델 값. 변환은 features.py 의 함수가 한다 ───────────────
     smoke_raw = pd.DataFrame({"bs1_1": [float(ever)], "bs3_1": [float(now)]})
     row = {
         "age":        age_in,
         "bmi":        float(F.body_mass_index(ht, wt)),
-        "sex":        _pick(SEX, a["sex"], "성별"),
+        "sex":        _pick(SEX, a.get("sex"), "성별"),
         "htn_dx":     float(F._yes_no(pd.Series([float(htn_dx)])).iloc[0]),
         "htn_med":    float(F.taking_medication(pd.Series([float(htn_med)])).iloc[0]),
         "dyslip_dx":  float(F._yes_no(pd.Series([float(dys_dx)])).iloc[0]),
         "dyslip_med": float(F.taking_medication(pd.Series([float(dys_med)])).iloc[0]),
         "smoking":    float(F.smoking_status(smoke_raw).iloc[0]),
-        "dm_family":  _pick(FAMILY, a["dm_family"], "가족력"),
+        "dm_family":  _pick(FAMILY, a.get("dm_family"), "가족력"),
         "binge":      F.binge_frequency(binge),
         "drink_week": float(F.drink_frequency(
                           pd.DataFrame({"bd1_11": [float(drink)]})).iloc[0]),
@@ -122,9 +203,11 @@ if __name__ == "__main__":
 
     pipe, _ = M.load()
     보통 = dict(age=52, sex="남", height_cm=172.0, weight_kg=78.0,
+                dm_dx="없다",                       # 적용 대상 판정용 — 모델 입력 아님
                 dm_family="없다", smoked_ever="있다", smoking_now="매일",
                 htn_dx="있다", htn_med="복용", dyslip_dx="없다", dyslip_med=None,
                 drink_freq="주2-3회", binge_freq="월1회")
+    여자 = {**보통, "sex": "여", "pregnant": "아니오"}
     ok = bad = 0
 
     def chk(label, cond, note=""):
@@ -141,11 +224,46 @@ if __name__ == "__main__":
     for age, want in [(79, 79.0), (80, 80.0), (83, 80.0), (120, 80.0)]:
         got = float(to_model({**보통, "age": age}).age.iloc[0])
         chk(f"{age}세 → {want:g}", got == want, f"(실제 {got:g})")
-    for age in (18, 0, -5):
+    for age, kind in [(18, 적용대상아님), (0, 입력오류), (-5, 입력오류)]:
         try:
             to_model({**보통, "age": age}); chk(f"{age}세는 막는다", False)
+        except 거부 as e:
+            chk(f"{age}세는 막는다", isinstance(e, kind), f"({type(e).__name__})")
+
+    print("\n[적용 대상 게이트 — cohort_mask() 의 사람 조건 셋]")
+    막아야 = [
+        ("당뇨 진단 있음",   {**보통, "dm_dx": "있다"}),
+        ("당뇨 진단 불명",   {**보통, "dm_dx": "모른다"}),
+        ("임신 중",         {**여자, "pregnant": "예"}),
+        ("임신 여부 불명",   {**여자, "pregnant": "모른다"}),
+        ("19세 미만",       {**보통, "age": 18}),
+    ]
+    for why, a in 막아야:
+        try:
+            to_model(a); chk(f"{why} 를 막는다", False)
+        except 적용대상아님:
+            chk(f"{why} 를 막는다", True)
         except 입력오류:
-            chk(f"{age}세는 막는다", True)
+            chk(f"{why} 를 막는다", False, "(입력오류로 잡혔다 — 되묻는 화면이 나온다)")
+
+    받아야 = [("여성·임신 아님", 여자),
+              ("남성 — 임신을 묻지 않는다", {k: v for k, v in 보통.items()})]
+    for why, a in 받아야:
+        try:
+            x = to_model(a)
+            chk(f"{why} 은 통과", list(x.columns) == ELEVEN)
+        except 거부 as e:
+            chk(f"{why} 은 통과", False, f"({type(e).__name__}: {e})")
+
+    chk("남성에게 pregnant 가 없어도 된다", "pregnant" not in 보통)
+    for field, val in [("dm_dx", "있을수도"), ("pregnant", "글쎄")]:
+        a = {**여자, field: val}
+        try:
+            to_model(a); chk(f"{field}='{val}' 은 입력오류", False)
+        except 적용대상아님:
+            chk(f"{field}='{val}' 은 입력오류", False, "(적용대상아님으로 잡혔다)")
+        except 입력오류:
+            chk(f"{field}='{val}' 은 입력오류", True)
 
     print("\n[키·몸무게 — 막아야 하는 것]")
     for ht, wt, why in [(0, 70, "키 0"), (-170, 70, "키 음수"), (170, 0, "몸무게 0"),

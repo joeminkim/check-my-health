@@ -28,27 +28,15 @@ def check(label, cond, detail=""):
 
 OUT = ROOT / "models" / "dm_risk_v1.onnx"
 
-# ── 내보내기 ───────────────────────────────────────────────────────────
-from skl2onnx import convert_sklearn
-from skl2onnx.common.data_types import FloatTensorType
-
+# **커밋된 파일을 검사한다. 새로 만들어 검사하지 않는다.** 검산이 검사 대상을
+# 덮어쓰면 "지금 내보낸 것이 맞다" 만 확인하게 되고, 저장소에 들어 있는 파일이
+# 낡았거나 깨졌어도 드러나지 않는다.
 pipe, meta = M.load()
 cols = meta["입력"]
-# ColumnTransformer 가 열을 이름으로 고르므로 입력도 열마다 하나씩 준다
-onx = convert_sklearn(pipe, initial_types=[(c, FloatTensorType([None, 1])) for c in cols],
-                      options={id(pipe.named_steps["모델"]): {"zipmap": False}})
-blob = onx.SerializeToString()
-OUT.write_bytes(blob)
-check("ONNX 로 내보냈다", len(blob) > 0, f"{len(blob):,} bytes")
+check("커밋된 ONNX 파일이 있다", OUT.exists(), f"{OUT.stat().st_size:,} bytes" if OUT.exists() else
+      "없다 — python3 -c 'import sys;sys.path.insert(0,\"prep\");import model;model.export_onnx()'")
 
-import onnxruntime as ort
-sess = ort.InferenceSession(str(OUT), providers=["CPUExecutionProvider"])
-
-def run(df):
-    """ONNX 로 예측한다. **sklearn 을 쓰지 않는다.**"""
-    d = M.prepare(df, cols)
-    feed = {c: d[[c]].to_numpy(np.float32) for c in cols}
-    return sess.run(None, feed)[1][:, 1]
+run = lambda df: M.onnx_predict(OUT, df, cols)
 
 # ── 1. 학습한 9,124명 전원 대조 ────────────────────────────────────────
 X, y = M.cohort()
@@ -85,13 +73,25 @@ except Exception as e:
     onnx_blocked, why = True, str(e).split("Status Message:")[-1].strip()[:60]
 check("ONNX 도 보기 밖 값에서 멈춘다", onnx_blocked, why)
 
-# ── 4. 파일만으로 도나 (sklearn 객체 없이) ─────────────────────────────
-s2 = ort.InferenceSession(str(OUT), providers=["CPUExecutionProvider"])
-rows = M.check_rows(cols)
-d = M.prepare(rows, cols)
-c = s2.run(None, {k: d[[k]].to_numpy(np.float32) for k in cols})[1][:, 1]
-check("새로 읽은 파일도 같은 확률", np.abs(c - want).max() < 1e-6,
-      f"최대 차이 {np.abs(c - want).max():.2e}")
+# ── 4. 지금 내보내도 같은 확률이 나오나 ────────────────────────────────
+# **바이트는 비교하지 않는다.** skl2onnx 가 그래프 이름에 UUID 를 심어서 같은
+# 모델을 두 번 내보내면 32자가 다르다. 재현 판정은 확률로 한다 — 저장 모델의
+# 확률 합을 재현 판정에 쓰지 않는 것과 같은 이유다.
+import tempfile, shutil
+with tempfile.TemporaryDirectory() as tmp:
+    keep = pathlib.Path(tmp) / "committed.onnx"
+    shutil.copy(OUT, keep)                    # 커밋된 파일을 비켜 둔다
+    try:
+        _, blob = M.export_onnx()
+        fresh = M.onnx_predict(OUT, M.check_rows(cols), cols)
+    finally:
+        shutil.copy(keep, OUT)                # 반드시 되돌린다
+same_bytes = keep.read_bytes() == OUT.read_bytes() if keep.exists() else None
+check("지금 내보낸 파일도 같은 확률", np.abs(fresh - want).max() < 1e-6,
+      f"최대 차이 {np.abs(fresh - want).max():.2e}")
+check("커밋된 파일이 그대로 남았다", np.abs(run(pd.DataFrame(meta["검산용 입력"])) - want).max() < 1e-6)
 
 print(f"\n{ok}/{ok} 통과")
-print(f"\nONNX {len(blob):,} bytes  ·  joblib {(ROOT/'models/dm_risk_v1.joblib').stat().st_size:,} bytes")
+print(f"\nONNX {OUT.stat().st_size:,} bytes  ·  "
+      f"joblib {(ROOT/'models/dm_risk_v1.joblib').stat().st_size:,} bytes")
+print("바이트는 재현되지 않는다 (skl2onnx 가 UUID 를 심는다). 재현 판정은 확률로 한다.")
