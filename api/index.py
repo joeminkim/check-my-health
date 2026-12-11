@@ -151,3 +151,22 @@ async def predict(request: Request):
 
     p = float(M.onnx_predict(ONNX, row, STATE["meta"]["입력"])[0])
     return {"eligible": True, "probability": round(p, 6), **_version()}
+
+
+# ── 정적 화면. **반드시 API 라우트보다 뒤에 둔다** ────────────────────────
+# Vercel 의 FastAPI 빌더는 **앱을 import 해서 StaticFiles mount 를 찾아** 그
+# 디렉터리를 CDN 에 올린다 (CLI v59 에 들어 있던 vc_fastapi_static.py 의 설명).
+# `public/` 이라는 폴더 이름 규약이 아니라 **앱이 mount 했는지**를 본다.
+#
+# 그 빌더가 지금도 같게 동작하는지는 확인할 수 없다 (v69 는 빌더를 빌드 때
+# 받아온다). 그래서 **어느 쪽이어도 되는 방식**을 골랐다 —
+#   · 빌더가 mount 를 찾으면  → public/ 이 CDN 에서 나간다 (함수가 꺼져 있어도 열린다)
+#   · 찾지 못하면            → FastAPI 가 직접 내준다 (느리지만 열린다)
+#
+# 선언 순서가 중요하다. 같은 설명에 "routes declared BEFORE the mount win" 이라고
+# 적혀 있다. 그래서 `/api/*` 를 **위에서 먼저** 선언하고 mount 를 마지막에 둔다 —
+# 순서를 바꾸면 `/api/predict` 가 정적 파일 쪽으로 먹힌다 (D-061).
+STATIC = ROOT / "public"
+if STATIC.is_dir():
+    from fastapi.staticfiles import StaticFiles
+    app.mount("/", StaticFiles(directory=str(STATIC), html=True), name="static")

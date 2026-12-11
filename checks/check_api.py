@@ -90,6 +90,18 @@ with TestClient(api.app, raise_server_exceptions=False) as c:
         chk(f"{why} → 400", r.status_code == 400, f"({r.status_code})")
         chk(f"{why} → 확률 칸이 없다", "probability" not in r.json())
 
+    print("\n[정적 화면과 API 가 겹치지 않는다]")
+    # StaticFiles mount 가 API 라우트보다 **뒤에** 선언돼야 한다. 순서를 바꾸면
+    # /api/predict 가 정적 파일 쪽으로 먹힌다 — D-061.
+    r = c.get("/")
+    chk("/ 가 HTML 을 내준다", r.status_code == 200 and "text/html" in r.headers.get("content-type", ""),
+        f"({r.status_code} · {len(r.content)}b)")
+    chk("/ 가 '진단이 아닙니다' 를 담고 있다", "진단이 아닙니다" in r.text)
+    chk("/api/healthz 가 정적에 먹히지 않는다", c.get("/api/healthz").status_code == 200)
+    chk("/api/predict 가 정적에 먹히지 않는다",
+        c.post("/api/predict", json=정상).status_code == 200)
+    chk("없는 경로는 404", c.get("/없는페이지").status_code == 404)
+
     print("\n[500 이 새지 않는다 — 전부 400]")
     # 빠진 칸과 JSON 의 아무 타입. 전에는 a[dx_key] 가 KeyError 를, _pick 의
     # `value not in table` 이 unhashable TypeError 를 내서 500 이 나갔다 — D-057.

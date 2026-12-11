@@ -14,9 +14,32 @@
 
 !api
 !prep
-!models/dm_risk_v1.onnx
-!models/dm_risk_v1.json
 !public
 !pyproject.toml
-!checks/check_deploy.py          # 빌드 때 도는 검산 한 개만
 !.python-version
+
+# ── 되돌린 폴더 안에서 다시 빼는 것 ─────────────────────────────────────
+# **prep/data.py 를 보내지 않는다.** 원자료를 읽는 코드다. import 를 함수 안으로
+# 옮겨 API 가 불러오지 않게 했지만(D-056), **파일을 안 보내면 보장이 구조가 된다** —
+# 읽는 코드가 없으면 읽을 수가 없다. prep/model.py 의 cohort() 는 이 파일을
+# 함수 안에서 import 하므로, 배포에서 그것을 부르면 ImportError 로 멈춘다. 맞는 동작이다.
+prep/data.py
+
+# 컴파일 캐시. Vercel 기본 제외에 없어서 그냥 올라간다.
+__pycache__/
+*.pyc
+
+# **폴더를 먼저 되돌려야 한다.** `/*` 가 models 를 막은 상태에서
+# `!models/dm_risk_v1.onnx` 만 적으면 그 줄은 **평가되지 않는다** — gitignore 는
+# 막힌 폴더 안을 들여다보지 않는다. 실제로 그렇게 적었다가 모델 파일 둘이 함께
+# 빠졌고, 배포에 모델이 없는 상태가 됐다 (D-061).
+#
+# 그래서 폴더를 되돌린 뒤 → 안을 다시 막고 → 보낼 파일만 되돌린다.
+!models
+models/*
+!models/dm_risk_v1.onnx
+!models/dm_risk_v1.json
+
+!checks
+checks/*
+!checks/check_deploy.py

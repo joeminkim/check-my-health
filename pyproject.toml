@@ -32,7 +32,11 @@ dependencies = [
 ]
 
 [tool.vercel]
-entrypoint = "api/index.py"
+# **파일 경로가 아니라 `모듈:객체` 형식이다.** "api/index.py" 로 적었다가
+# 시험 배포에서 거부당했다 — `"tool.vercel.entrypoint" in "pyproject.toml" is
+# "api/index.py" but no matching module file was found. Use "module:object"
+# format (e.g. "main:app")`. 가짜 자료로 만든 시험 프로젝트가 잡아 줬다 (D-061).
+entrypoint = "api.index:app"
 
 [tool.vercel.scripts]
 # 의존성을 설치한 뒤, 배포 전에 돈다. **실패하면 배포가 막히는지는 문서에 없다** —

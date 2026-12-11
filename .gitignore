@@ -13,3 +13,5 @@ venv/
 
 # 비밀 값
 .env
+.vercel
+.env*

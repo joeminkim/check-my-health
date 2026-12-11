@@ -125,8 +125,14 @@ chk("의존성 버전이 모두 고정돼 있다", not 안고정,
 chk("requirements.txt 를 함께 두지 않았다", not (ROOT / "requirements.txt").exists(),
     "pyproject.toml 과 둘이 있으면 어느 쪽이 쓰였는지 알 수 없다")
 
-ep = cfg.get("tool", {}).get("vercel", {}).get("entrypoint")
-chk("진입점을 명시했고 그 파일이 있다", bool(ep) and (ROOT / ep).exists(), f"({ep})")
+# 진입점은 **`모듈:객체`** 형식이다. 파일 경로로 적으면 배포가 거부된다 — D-061.
+ep = cfg.get("tool", {}).get("vercel", {}).get("entrypoint") or ""
+mod, _, obj = ep.partition(":")
+파일 = ROOT / (mod.replace(".", "/") + ".py")
+chk("진입점이 모듈:객체 형식이다", bool(mod) and bool(obj) and "/" not in ep, f"({ep})")
+chk("진입점 모듈 파일이 있다", 파일.exists(), f"({파일.relative_to(ROOT)})")
+import importlib
+chk("그 객체가 실제로 있다", hasattr(importlib.import_module(mod), obj), f"({obj})")
 
 pv = (ROOT / ".python-version").read_text().strip() if (ROOT / ".python-version").exists() else None
 chk("파이썬 버전을 못 박았다", pv in ("3.12", "3.13", "3.14"), f"({pv})")
@@ -135,35 +141,9 @@ onnx = ROOT / "models" / "dm_risk_v1.onnx"
 chk("배포에 가는 모델 파일이 있다", onnx.exists(),
     f"({onnx.stat().st_size:,} bytes)" if onnx.exists() else "없다")
 
-# ── 원자료가 올라갈 수 있는가 — 이게 가장 중요하다 ──────────────────────
-# Vercel CLI 는 **.gitignore 를 읽지 않는다.** 기본 제외는 node_modules·.git·
-# .next·.vercel·.env 뿐이고 data/ 는 거기 없다. .vercelignore 가 없으면
-# 682MB 원자료가 그대로 올라간다 — D-060.
-print("\n[원자료가 올라갈 수 있는가]")
-vi = ROOT / ".vercelignore"
-chk(".vercelignore 가 있다", vi.exists())
-줄 = [l.split("#")[0].strip() for l in vi.read_text().splitlines()] if vi.exists() else []
-줄 = [l for l in 줄 if l]
-chk("허용 목록 방식이다 (먼저 전부 막는다)", 줄[:1] == ["/*"], f"({줄[:1]})")
-허용 = [l[1:] for l in 줄 if l.startswith("!")]
-chk("허용 목록에 data 가 없다", not any(a.split("/")[0] == "data" for a in 허용), f"({허용})")
-
-def 올라가나(rel):
-    """우리가 쓴 단순한 허용 목록(`/*` 다음에 `!경로`)에만 맞는 판정이다.
-    Vercel 의 실제 matcher 를 재현하지 않는다 — 그래서 첫 미리보기 뒤에
-    **배포된 파일 목록을 눈으로** 확인해야 한다 (D-060 미결)."""
-    return any(rel == a or rel.startswith(a + "/") for a in 허용)
-
-새는것 = [str(f.relative_to(ROOT)) for f in (ROOT / "data").rglob("*")
-          if f.is_file() and 올라가나(str(f.relative_to(ROOT)))]
-chk("data/ 의 어떤 파일도 올라가지 않는다", not 새는것,
-    f"({len(새는것)}개 새어나간다: {새는것[:2]})" if 새는것 else
-    f"(data/ 파일 {sum(1 for f in (ROOT/'data').rglob('*') if f.is_file())}개 전부 막힘)")
-
-보내야할것 = ["api/index.py", "prep/app_input.py", "prep/model.py",
-              "models/dm_risk_v1.onnx", "models/dm_risk_v1.json", "pyproject.toml"]
-못가는것 = [p for p in 보내야할것 if not 올라가나(p)]
-chk("보내야 할 파일은 전부 올라간다", not 못가는것, f"(빠진 것 {못가는것})" if 못가는것 else "")
+# **"무엇이 올라가나" 는 여기서 보지 않는다.** 업로드가 빌드보다 먼저이므로
+# 그때는 이미 다 올라가 있고, `.vercelignore` 자체가 배포에 없어서 읽을 수도 없다.
+# 그 검사는 `checks/check_bundle.py` 가 **업로드 전에** 한다 — D-061.
 
 print(f"\n{ok}/{ok + bad} 통과")
 sys.exit(1 if bad else 0)

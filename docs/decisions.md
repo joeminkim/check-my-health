@@ -1355,3 +1355,40 @@ entrypoint = "api/index.py"
 5. 모델 비교 + SHAP — 배포의 선행 조건이 아니다
 6. 대시보드
 ```
+
+### D-061 · 배포 1단계 — API가 Vercel에서 돌고, 확률이 로컬과 같다
+
+상세 기록은 `archive/배포_1단계_결과_2026-12-11.md`.
+
+**핵심 — 로컬 `0.222114` = 리눅스 x86_64 `0.222114`.** macOS arm64 / Python 3.11에서 학습한 모델이 리눅스 x86_64 / Python 3.12에서 같은 숫자를 냈다. D-053에서 "환경이 바뀌니 모델이 터졌다"를 겪고 쌓은 세 겹이 실제로 값을 했다 — ONNX(버전 묶임 제거) · `==` 고정(놀랄 일 줄이기) · **시작 검산(실제 보장)**. 고정만으로는 보장이 아니라고 적은 것이 맞았다. 리눅스 휠은 다른 바이너리인데, 서버가 160.6ms 들여 골든 벡터 6줄로 **스스로 확인**했다.
+
+**미결 다섯이 닫혔다.**
+
+| | |
+|---|---|
+| 진입점 | `api.index:app` — **파일 경로가 아니라 `모듈:객체`** |
+| `/` 정적 화면 | **`StaticFiles` mount로 된다.** `public/` 폴더 규약이 아니었다 |
+| 파이썬 | `Using Python 3.12 from .python-version` |
+| 빌드 검산 실패 | **배포가 막힌다** — 첫 시도가 `exited with 1`로 거부됨 |
+| 번들 | 107개 중 **10개만**. `data/`·`prep/data.py`·`.pyc` 전부 막힘 |
+
+**배포가 가르쳐준 것 셋.**
+
+**① 업로드가 빌드보다 먼저다.** `Uploading…` → `Building…`. 그래서 **빌드 검산은 원자료 유출을 막지 못한다** — 터질 때 파일은 이미 Vercel에 있다. 막는 것은 `.vercelignore`와 Git 연결뿐이고, 그것은 **업로드 전에만** 확인할 수 있다.
+
+**② `.vercelignore`는 배포에 올라가지 않는다.** 첫 실패 원인이었다(`FileNotFoundError: '/vercel/build/.vercelignore'`). **시점이 다른 두 일을 한 파일에 섞은 잘못이다.** 쪼갰다.
+
+```
+checks/check_bundle.py   업로드 전. 무엇이 올라가나      7/7
+checks/check_deploy.py   빌드 때.  묶음만으로 도는가     18/18 로컬 · 14/14 배포
+```
+
+**③ 가짜 자료 시험 프로젝트가 값을 했다.** 실제 프로젝트로 바로 올리지 않고 가짜 파일 11개짜리를 먼저 올려 둘을 잡았다 — 진입점 형식, 그리고 **모델 파일 2개가 빠져 있었다.** `/*`가 `models`를 막은 상태에서 `!models/dm_risk_v1.onnx`는 **평가되지 않는다**(gitignore는 막힌 폴더 안을 보지 않는다). 배포에 모델이 없었을 것이다.
+
+**내 matcher가 거짓 통과를 줬다.** 손으로 `rel.startswith(a + "/")`를 판정했고 "막힌 폴더 안은 되돌릴 수 없다"는 규칙이 없었다. **의미론을 재구현하지 말고 그것을 아는 도구에 묻는다** — `.vercelignore`는 gitignore 문법이므로 git이 정답을 안다. 옛 규칙으로 돌려 새 검산이 실패시키는 것도 확인했다.
+
+**정적 화면은 앱의 mount로 정해진다.** CLI v59에 들어 있던 `vc_fastapi_static.py`가 1차 자료다 — *"Discover StaticFiles mounts by importing the user's app object and walking its route table"*. 빌더가 찾으면 CDN, 못 찾으면 FastAPI가 직접 — **어느 쪽이어도 되는 방식**을 골랐다. 선언 순서가 중요하다(*"routes declared BEFORE the mount win"*): `/api/*`를 먼저, mount를 맨 뒤에.
+
+**미리보기는 Vercel Authentication에 막혀 있다.** 공개는 화면이 생긴 뒤에.
+
+**미결** — Git 연결 배포로 바꿀지(원자료 유출을 구조로 막는 쪽), 3단계 측정 네 가지.

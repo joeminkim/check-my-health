@@ -1,0 +1,86 @@
+"""**업로드 전에** 무엇이 올라갈지 확인한다. `vercel deploy` 보다 먼저 돌린다.
+
+왜 빌드 때가 아니라 지금인가 — **업로드가 빌드보다 먼저다.**
+
+    Uploading…          ← 파일이 먼저 간다
+    Queued… Building…   ← 그 다음에 빌드가 돌고, 거기서 실패한다
+
+그러므로 빌드 검산은 원자료 유출을 막지 못한다. 막는 것은 `.vercelignore` 와
+Git 연결 배포뿐이고, 그것이 맞는지는 **올리기 전에** 봐야 한다.
+(실제로 `.vercelignore` 는 배포에 올라가지 않으므로 빌드에서는 읽을 수도 없다 — D-061.)
+
+    python3 checks/check_bundle.py        # vercel deploy 전에
+"""
+import sys, pathlib
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+
+ok = bad = 0
+def chk(label, cond, note=""):
+    global ok, bad
+    ok, bad = (ok + 1, bad) if cond else (ok, bad + 1)
+    print(f"  {'✅' if cond else '❌'} {label} {note}")
+
+
+vi = ROOT / ".vercelignore"
+chk(".vercelignore 가 있다", vi.exists())
+줄 = [l.split("#")[0].strip() for l in vi.read_text().splitlines()] if vi.exists() else []
+줄 = [l for l in 줄 if l]
+chk("허용 목록 방식이다 (먼저 전부 막는다)", 줄[:1] == ["/*"], f"({줄[:1]})")
+허용 = [l[1:] for l in 줄 if l.startswith("!")]
+chk("허용 목록에 data 가 없다", not any(a.split("/")[0] == "data" for a in 허용), f"({허용})")
+
+def 올라갈파일():
+    """**git 에게 묻는다. 의미론을 재구현하지 않는다.**
+
+    처음에는 손으로 판정했다 — `rel == a or rel.startswith(a + "/")`. 그것이
+    **거짓 통과**를 줬다. `/*` 가 `models` 폴더를 막은 상태에서
+    `!models/dm_risk_v1.onnx` 를 적으면 그 줄은 **평가되지 않는다** — gitignore 는
+    막힌 폴더 안을 들여다보지 않는다. 손 판정에는 그 규칙이 없어서 "보내야 할
+    파일은 전부 올라간다 ✅" 라고 했고, 실제 배포에서는 **모델 파일 둘이 빠졌다.**
+
+    `.vercelignore` 는 gitignore 문법을 따른다. 그러니 **git 이 정답을 안다.**
+    임시 폴더에 파일 트리를 빈 파일로 흉내 내고 판정을 맡긴다 — 읽기만 한다.
+    (CLI 의 `Found N files in the specified directory` 와 수가 맞는지로 확인했다.)
+    """
+    import subprocess, tempfile, shutil
+    files = [str(f.relative_to(ROOT)) for f in ROOT.rglob("*")
+             if f.is_file() and not str(f.relative_to(ROOT)).startswith(".git/")]
+    d = pathlib.Path(tempfile.mkdtemp())
+    try:
+        for rel in files:
+            t = d / rel; t.parent.mkdir(parents=True, exist_ok=True); t.touch()
+        (d / ".gitignore").write_text((ROOT / ".vercelignore").read_text())
+        subprocess.run(["git", "init", "-q"], cwd=d, check=True)
+        out = subprocess.run(["git", "status", "--porcelain", "-uall"],
+                             cwd=d, capture_output=True, text=True).stdout
+    finally:
+        shutil.rmtree(d)
+    return sorted(l[3:].strip('"') for l in out.splitlines()
+                  if l.startswith("??") and not l.endswith(".gitignore")), len(files)
+
+올라감, 전체 = 올라갈파일()
+
+새는것 = [f for f in 올라감 if f.startswith("data/")]
+chk("data/ 의 어떤 파일도 올라가지 않는다", not 새는것,
+    f"({len(새는것)}개 새어나간다: {새는것[:2]})" if 새는것 else
+    f"(전체 {전체}개 중 {len(올라감)}개만 올라간다)")
+
+# **원자료를 읽는 코드도 보내지 않는다.** import 를 함수 안으로 옮긴 것(D-056)에
+# 더해, 파일 자체를 안 보내면 보장이 구조가 된다 — 읽는 코드가 없으면 읽을 수 없다.
+chk("prep/data.py 를 보내지 않는다", "prep/data.py" not in 올라감)
+chk("컴파일 캐시(.pyc)를 보내지 않는다", not [f for f in 올라감 if f.endswith(".pyc")],
+    f"({[f for f in 올라감 if f.endswith('.pyc')][:2]})" if any(f.endswith('.pyc') for f in 올라감) else "")
+
+보내야할것 = ["api/index.py", "prep/app_input.py", "prep/model.py", "prep/features.py",
+              "models/dm_risk_v1.onnx", "models/dm_risk_v1.json", "pyproject.toml",
+              "public/index.html", ".python-version", "checks/check_deploy.py"]
+못가는것 = [p for p in 보내야할것 if p not in 올라감]
+chk("보내야 할 파일은 전부 올라간다", not 못가는것, f"(빠진 것 {못가는것})" if 못가는것 else
+    f"({len(보내야할것)}개 전부)")
+
+print(f"\n{ok}/{ok + bad} 통과")
+sys.exit(1 if bad else 0)
+
+print(f"\n{ok}/{ok + bad} 통과")
+sys.exit(1 if bad else 0)
