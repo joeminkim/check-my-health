@@ -298,9 +298,16 @@ MODEL_INPUTS = [
 
 
 def build(d):
-    """원시 자료에서 모델 입력을 만든다. 들어온 행 수를 그대로 돌려준다."""
+    """원시 자료에서 모델 입력을 만든다. 들어온 행 수를 그대로 돌려준다.
+
+    **허용 목록에 적힌 열만 남기고 시작한다.** 부르는 쪽에서 잘라 넘기게 하면
+    부르는 곳마다 빠뜨릴 수 있다. 여기서 자르면 앞으로 모델 코드가 어떻게
+    부르든 같은 보호를 받는다 — 아래 변환이 허용 목록 밖 열을 읽으려 하면
+    KeyError 로 멈춘다.
+    """
     missing = sorted(set(ALLOW) - set(d.columns))
     assert not missing, f"허용 목록에 있는데 자료에 없는 열: {missing}"
+    d = d[list(ALLOW)]                                # ← 1차 방어를 여기에 둔다
 
     out = pd.DataFrame(index=d.index)
     out["age"]   = d.age

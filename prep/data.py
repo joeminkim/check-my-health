@@ -5,13 +5,11 @@
 모두가 보호받는다.**
 
 왜 연도를 확인해야 하는가
-    2024년 자료는 마지막 평가에서만 읽는다(docs/test_set_policy.md). 그런데
-    캐시 파일(data/interim/hn2223.parquet)을 곧바로 읽으면, 누군가 그 파일을
-    2024년을 포함해 다시 만들었을 때 **아무것도 멈추지 않는다.** 그래서 읽은
-    뒤에 연도 집합을 확인한다.
+    2024년 자료는 마지막 평가에서만 읽는다(docs/test_set_policy.md). 읽는 함수
+    하나를 거치게 하고 거기서 연도 집합을 확인하면, **그 함수를 쓰는 모두가
+    보호받는다.** 검산을 쓰는 쪽에 두면 빠뜨리는 사람이 생긴다.
 """
 
-import os
 import warnings
 from pathlib import Path
 
@@ -20,7 +18,6 @@ import pandas as pd
 
 ROOT  = Path(__file__).resolve().parent.parent
 RAW   = str(ROOT / "data/raw/hn{y}_all.sas7bdat")
-CACHE = ROOT / "data/interim/hn2223.parquet"
 YEARS = (22, 23)                      # 2024년은 마지막 평가에서만 읽는다
 
 # 분석 대상을 가르는 조건 — eda/01_attrition.ipynb 의 흐름과 같다
@@ -35,24 +32,25 @@ EXPECT = {2022: (4418, 630), 2023: (4838, 612)}      # (대상, 양성)
 
 
 def load():
-    """2022·2023년 자료를 읽는다. 캐시가 원자료보다 오래됐으면 다시 읽는다."""
-    src = max(os.path.getmtime(RAW.format(y=y)) for y in YEARS)
-    if CACHE.exists() and CACHE.stat().st_mtime > src:
-        d = pd.read_parquet(CACHE)
-    else:
-        frames = []
-        for y in YEARS:
-            t = pd.read_sas(RAW.format(y=y), encoding="cp949")
-            t.columns = [c.lower() for c in t.columns]
-            t["year"] = 2000 + y
-            frames.append(t)
-        d = pd.concat(frames, ignore_index=True)
-        CACHE.parent.mkdir(parents=True, exist_ok=True)
-        d.to_parquet(CACHE)
+    """2022·2023년 원자료를 읽는다.
 
-    d.columns = [c.lower() for c in d.columns]
-    years = set(d.year.unique())
-    want  = {2000 + y for y in YEARS}
+    캐시(parquet)를 두지 않는다. 두 파일을 합쳐 0.2초면 읽히므로 캐시가 버는
+    시간이 없고, **수정 시각을 비교하는 숨은 경로만 늘린다.** 캐시가 원자료보다
+    새로우면 원자료를 안 읽으므로, 캐시가 잘못 만들어져 있어도 드러나지 않는다.
+
+    인코딩을 지정하지 않는다. `encoding="cp949"` 로 읽으면 **2022년 파일이
+    UnicodeDecodeError 로 깨진다.** 문자형 열은 bytes 로 남지만 대상·정답·입력은
+    모두 숫자 열이라 문제가 없다.
+    """
+    frames = []
+    for y in YEARS:
+        t = pd.read_sas(RAW.format(y=y), format="sas7bdat")
+        t.columns = [c.lower() for c in t.columns]
+        t["year"] = 2000 + y
+        frames.append(t)
+    d = pd.concat(frames, ignore_index=True)
+
+    years, want = set(d.year.unique()), {2000 + y for y in YEARS}
     assert years == want, f"연도가 {sorted(years)} 다 — {sorted(want)} 여야 한다"
     return d
 
