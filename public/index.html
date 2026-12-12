@@ -27,6 +27,11 @@ header{position:sticky;top:0;z-index:5;background:#fff;margin:0 -20px;padding:14
 .brand{font-size:16px;font-weight:700;margin:0}
 .stage{font-size:13px;color:var(--ink3);font-variant-numeric:tabular-nums;white-space:nowrap}
 .stage b{color:var(--ink);font-weight:600;margin-right:4px}
+.side{display:flex;align-items:baseline;gap:14px}
+.sug,.inv{background:none;border:0;padding:0;font:inherit;cursor:pointer;
+  text-decoration:underline;text-underline-offset:3px}
+.sug{font-size:13px;color:var(--ink3)}
+.inv{color:var(--accent)}
 .track{height:2px;background:var(--line)}
 .track i{display:block;height:100%;width:0;background:var(--accent);
   transition:width .45s cubic-bezier(.2,.7,.2,1)}
@@ -50,6 +55,7 @@ header{position:sticky;top:0;z-index:5;background:#fff;margin:0 -20px;padding:14
   font:inherit;padding:10px 12px;border-radius:16px;text-align:left;max-width:85%}
 .mine button:hover{background:rgba(0,0,0,.08)}
 .mine button:hover::after{content:" 고치기";font-size:13px;color:var(--ink3)}
+.mine .me{background:var(--fill);padding:10px 12px;border-radius:16px;max-width:85%}
 .dots{display:inline-flex;gap:5px;padding:8px 0}
 .dots i{width:7px;height:7px;border-radius:50%;background:var(--ink3);
   animation:blink 1.15s infinite}
@@ -81,6 +87,15 @@ header{position:sticky;top:0;z-index:5;background:#fff;margin:0 -20px;padding:14
 .go:disabled{opacity:.6;cursor:default}
 .err{color:#B42318;font-size:14px;margin:0 0 12px}
 
+/* ── 의견 보내기: 새 창이 아니라 봇의 한 턴 ───────────────────────── */
+.sugbox{margin:0 0 20px}
+.sugbox textarea{display:block;width:100%;min-height:110px;resize:vertical;font:inherit;
+  color:var(--ink);background:var(--field);border:0;border-radius:16px;padding:12px 14px;outline:none}
+.sugbox textarea:focus{box-shadow:0 0 0 2px var(--accent)}
+.sugbtns{display:flex;gap:8px;justify-content:flex-end;margin-top:10px}
+.back{font:inherit;cursor:pointer;background:#fff;color:var(--ink);border:1px solid var(--line);
+  border-radius:16px;height:50px;padding:0 18px}
+
 /* ── 적은 것 확인 ────────────────────────────────────────────── */
 .review{background:var(--fill);border-radius:16px;padding:18px 18px 16px;margin:0 0 20px}
 .review h2{font-size:16px;margin:0 0 12px}
@@ -94,7 +109,8 @@ header{position:sticky;top:0;z-index:5;background:#fff;margin:0 -20px;padding:14
 
 /* ── 결과 ────────────────────────────────────────────────────── */
 /* 숫자에 색을 입히지 않는다 — 색 등급은 그 자체가 경계다 (D-049) */
-.out{border:1px solid var(--line);border-radius:20px;padding:24px 20px}
+.out{border:1px solid var(--line);border-radius:20px;padding:24px 20px;margin:0 0 24px;
+  scroll-margin-top:80px}
 .pct{font-size:56px;line-height:1;font-weight:700;letter-spacing:-.02em;
   font-variant-numeric:tabular-nums;margin:0}
 .pct i{font-size:.45em;font-style:normal;font-weight:600;color:var(--ink2);margin-left:2px}
@@ -108,7 +124,7 @@ header{position:sticky;top:0;z-index:5;background:#fff;margin:0 -20px;padding:14
   /* #ask 안에 있는 것만 **새 말**이다. 기록(#log)은 다시 그려도 움직이지 않는다 —
      상태에서 전부 다시 그리는 설계라서, 애니메이션을 .turn 전체에 걸면 답할 때마다
      지나간 대화가 같이 다시 떠오른다. */
-  #ask .who,#ask .says,#ask .opts,#ask .num,#ask .review,#ask .out{
+  #ask .who,#ask .says,#ask .opts,#ask .num,#ask .review,#ask .out,#ask .sugbox{
     animation:in .26s ease-out both;animation-delay:var(--d,0ms)}
   @keyframes in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
 }
@@ -121,7 +137,7 @@ header{position:sticky;top:0;z-index:5;background:#fff;margin:0 -20px;padding:14
 <body>
 <div class="wrap">
 <header>
-  <div class="top"><p class="brand">검사를 받아볼 만한지</p><span class="stage" id="stage"></span>
+  <div class="top"><p class="brand">검사를 받아볼 만한지</p><span class="side"><span class="stage" id="stage"></span><button type="button" class="sug" id="sug">의견 보내기</button></span>
 </div>
   <div class="track" aria-hidden="true"><i id="bar"></i></div>
 </header>
@@ -272,6 +288,10 @@ let questionTimer;
 let stopped = null;  // 막힌 이유
 let request = null;
 let submitFailed = false;
+let 결과p = null;     // 결과를 보여주는 중이면 확률
+let 건의중 = null;    // 의견을 적는 중이면 {어디}
+let 건의감사 = false; // 방금 보냈으면 한 번만 고맙다고 한다
+let 의향답 = null;
 
 const byId = id => Q.find(q => q.id === id);
 const applies = q => !q.when || q.when(A);
@@ -285,10 +305,21 @@ const SID = (crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).sli
    않은 사람**이다. 보내는 것은 미리 정해둔 이름뿐이고, 사람이 적은 값(나이·
    키·몸무게)은 한 글자도 보내지 않는다. 실패해도 화면은 그대로 간다. */
 let 시작보냄 = false, 떠남보냄 = false, 고친횟수 = 0, 결과봤다 = false;
+const 고친칸 = [];
 
-function ev(무엇, 어디, 떠나며){
+/* 질문마다 머문 시간(초). 질문이 화면에 떠 있는 동안만 센다 — 뜸·막힘·의견
+   적는 동안은 멈춘다. 되돌아가 다시 답하면 **더한다**(총 몇 초 들였나). */
+const 머문 = {};
+let 보인 = null;                         // {id, t} — 지금 떠 있는 질문
+function 재기(){
+  if (!보인) return;
+  머문[보인.id] = Math.min(3600, (머문[보인.id] || 0) + (performance.now() - 보인.t) / 1000);
+  보인 = null;
+}
+
+function ev(무엇, 어디, 떠나며, 더){
   const 몸 = JSON.stringify({sid:SID, 무엇, ...(어디 ? {어디} : {}),
-                             깊이:answered().length, 고침:고친횟수});
+                             깊이:answered().length, 고침:고친횟수, ...더});
   /* 창을 닫는 중에는 fetch 가 취소된다 — 그래서 이탈 기록이 통째로 날아간다.
      sendBeacon 은 문서가 사라진 뒤에도 브라우저가 대신 보낸다. */
   if (떠나며 && navigator.sendBeacon)
@@ -364,11 +395,60 @@ function draw(){
     h += mine(q.id, shown(q));
   }
   logEl.innerHTML = h;
-  drawSegs();
-  askEl.innerHTML = questionTimer ? typing() : (stopped ? stopArea() : askArea());
+  drawSegs(결과p !== null);
+  askEl.innerHTML = (건의감사 ? say("보내주셔서 고마워요. 하던 곳에서 이어서 하시면 돼요.") : "")
+    + (건의중 ? suggestArea() : questionTimer ? typing() : stopped ? stopArea() : askArea());
+  건의감사 = false;
+  const q = 건의중 || questionTimer || stopped || 결과p !== null ? null : nextQ();
+  if (!q || 보인?.id !== q.id) { 재기(); if (q) 보인 = {id:q.id, t:performance.now()}; }
   bind();
-  const f = askEl.querySelector("input"); if (f) f.focus();
-  window.scrollTo({top:document.body.scrollHeight, behavior:"smooth"});
+  const f = askEl.querySelector("input,textarea"); if (f) f.focus();
+  const card = 결과p !== null && !건의중 && askEl.querySelector(".out");
+  if (card && card.scrollIntoView) card.scrollIntoView({block:"start", behavior:"smooth"});
+  else window.scrollTo({top:document.body.scrollHeight, behavior:"smooth"});
+}
+
+/* 일이 틀어진 자리에서만 묻는다. 끝까지 간 사람만 보는 곳에 물으면,
+   버그를 만난 사람은 거기 도달하지 못한다. */
+const 알려주세요 = 앞 => `${앞} <button type="button" class="inv" data-suggest>알려주세요</button>`;
+
+function 지금자리(){
+  return 결과p !== null ? "결과" : stopped ? "막힘" : nextQ() ? nextQ().id : "확인";
+}
+
+function suggestArea(){
+  return say("불편했던 점이나 이상했던 곳을 적어주세요.",
+             "보내고 나면 하던 곳으로 바로 돌아가요.")
+    + `<div class="sugbox" style="--d:220ms">
+         <textarea id="sugt" aria-label="의견"></textarea>
+         <p class="err" id="sugerr" role="alert"></p>
+         <div class="sugbtns"><button type="button" class="back" id="sugno">돌아가기</button>
+           <button type="button" class="go" id="sugok">보내기</button></div></div>`;
+}
+
+function openSuggest(){
+  clearTimeout(questionTimer);
+  questionTimer = undefined;
+  건의중 = {어디: 지금자리()};
+  draw();
+}
+
+async function sendSuggest(){
+  const t = document.getElementById("sugt"), err = document.getElementById("sugerr"),
+        b = document.getElementById("sugok");
+  if (!t.value.trim()) { err.textContent = "내용을 적어주세요."; return; }
+  b.disabled = true; b.textContent = "보내고 있어요…";
+  try {
+    const r = await fetch("/api/suggest", {method:"POST", headers:{"Content-Type":"application/json"},
+      body: JSON.stringify({sid:SID, 글:t.value, 어디:건의중.어디})});
+    if (r.ok) { 건의중 = null; 건의감사 = true; draw(); return; }
+    const d = await r.json().catch(() => ({}));
+    err.textContent = r.status === 413 && d.error ? d.error
+      : "지금은 보낼 수 없어요. 잠시 뒤에 다시 눌러주세요.";
+  } catch {
+    err.textContent = "지금은 보낼 수 없어요. 잠시 뒤에 다시 눌러주세요.";
+  }
+  b.disabled = false; b.textContent = "보내기";
 }
 
 function stopArea(){
@@ -376,11 +456,13 @@ function stopArea(){
   // 키와 몸무게 중 어느 쪽을 되돌릴지 앱이 고르게 되는데, 그건 앱이 알 수 없다.
   const fix = (stopped.fix || []).map(id =>
     `<button type="button" data-edit="${id}">${byId(id).label} 고치기</button>`).join("");
-  return say(`<strong>${stopped.head}</strong>`, stopped.body)
+  return say(`<strong>${stopped.head}</strong>`, stopped.body,
+             알려주세요("왜 막혔는지 모르겠으면"))
     + (fix ? `<div class="opts" style="--d:${(stopped.body.length + 1) * 110}ms">${fix}</div>` : "");
 }
 
 function askArea(){
+  if (결과p !== null) return resultArea();
   const q = nextQ();
   if (!q) return reviewArea();
   let h = qSay(q);
@@ -401,12 +483,13 @@ function reviewArea(){
   ).join("");
   return `<div class="review"><h2>적으신 내용을 확인해 주세요</h2>
     <dl>${rows}</dl>
-    ${submitFailed ? '<p class="err" role="alert">지금은 결과를 계산할 수 없어요. 잠시 뒤에 다시 눌러주세요.</p>' : ""}
+    ${submitFailed ? `<p class="err" role="alert">지금은 결과를 계산할 수 없어요. 잠시 뒤에 다시 눌러주세요. ${알려주세요("계속 안 되면")}</p>` : ""}
     <button type="button" class="go" id="submit">이대로 결과 보기</button></div>`;
 }
 
 /* ── 답 받기 ───────────────────────────────────────────────────── */
 function put(id, value){
+  재기();
   A[id] = value;
   for (const q of Q)                    // 앞 답이 바뀌어 안 묻게 된 칸은 버린다
     if (A[q.id] !== undefined && !applies(q)) { delete A[q.id]; }
@@ -435,6 +518,9 @@ function edit(id){
   request = null;
   submitFailed = false;
   고친횟수++;
+  고친칸.push(id);
+  결과p = null;
+  건의중 = null;
   delete A[id];
   stopped = gate(A);
   draw();
@@ -449,6 +535,18 @@ function bind(){
     document.getElementById("v").onkeydown = e => { if (e.key === "Enter") num(); };
   }
   const sb = document.getElementById("submit"); if (sb) sb.onclick = submit;
+  askEl.querySelectorAll("[data-suggest]").forEach(b => b.onclick = openSuggest);
+  askEl.querySelectorAll("[data-intent]").forEach(b => b.onclick = () => {
+    의향답 = b.dataset.intent;
+    ev("의향", 의향답);
+    document.getElementById("intent").innerHTML = intentArea();
+    window.scrollTo({top:document.body.scrollHeight, behavior:"smooth"});
+  });
+  const so = document.getElementById("sugok");
+  if (so){
+    so.onclick = sendSuggest;
+    document.getElementById("sugno").onclick = () => { 건의중 = null; draw(); };
+  }
   document.querySelectorAll("[data-edit]").forEach(b =>
     b.onclick = () => edit(b.dataset.edit));
 }
@@ -491,10 +589,30 @@ async function submit(){
 
 function result(p){
   결과봤다 = true;
-  const pct = (p * 100).toFixed(1);
+  결과p = p;
+  draw();
+  const 초 = {};
+  for (const [k, v] of Object.entries(머문)) 초[k] = Math.round(v * 10) / 10;
+  ev("마침", null, false, {머문시간: 초, 고친칸: 고친칸.slice(0, 20)});
+}
+
+/* 서버에 보내는 값은 셋으로 정해져 있다 — 화면 문구와 따로 둔다. */
+const INTENT = [["네, 받아볼 생각이에요","받아볼생각"],["아니요","아니오"],
+                ["이미 받을 예정이었어요","이미예정"]];
+
+function intentArea(){
+  if (의향답) return `<div class="turn mine"><span class="me">${INTENT.find(o => o[1] === 의향답)[0]}</span></div>`
+    + say("알려주셔서 고마워요.");
+  return say("이 결과를 보고 검사를 받아보실 생각이 드셨어요?")
+    + `<div class="opts">` + INTENT.map(([t, v]) =>
+        `<button type="button" data-intent="${v}">${t}</button>`).join("") + `</div>`;
+}
+
+function resultArea(){
+  const pct = (결과p * 100).toFixed(1);
   const b = band(A.age), [pos, n] = BASE[b][A.sex];
   const cell = pos / n * 100;
-  askEl.innerHTML = `<div class="turn"><div class="out">
+  return `<div class="turn"><div class="out">
     <p class="pct">${pct}<i>%</i></p>
     <p class="said">같은 답을 한 100명이 혈액검사를 받으면 <strong>약 ${pct}명</strong>이
        검사 기준에 해당할 것으로 추정해요.</p>
@@ -506,12 +624,15 @@ function result(p){
        110mg/dL 이상이거나 당화혈색소가 6.1% 이상으로 나올 가능성을 추정한 거예요.
        검사가 필요한지는 진료 지침을 따라요 —
        <a href="https://www.diabetes.or.kr/bbs/?code=guide" target="_blank" rel="noopener">2025 대한당뇨병학회 진료지침</a>.</p>
-  </div></div>`;
-  drawSegs(true);
-  window.scrollTo({top:document.body.scrollHeight, behavior:"smooth"});
+  </div></div>
+  <div id="intent">${intentArea()}</div>`;
 }
 
+document.getElementById("sug").onclick = openSuggest;
+
 draw();
+ev("열림", null, false, {유입: {q: (globalThis.location?.search || "").slice(0, 200),
+                               ref: (document.referrer || "").slice(0, 200)}});
 </script>
 </body>
 </html>
