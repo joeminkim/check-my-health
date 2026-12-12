@@ -107,6 +107,30 @@ async def 시간만_남긴다(request: Request, call_next):
     return r
 
 
+# 접속 정보에서 담을 헤더. **목록으로 고른다 — 전부 담지 않는다.**
+# Vercel 이 요청마다 끼워 넣는 x-vercel-oidc-token 과 x-vercel-proxy-signature 는
+# 자격증명이다. 입력값이 아니고, 저장하면 저장소에 토큰이 쌓인다.
+접속헤더 = ("x-vercel-ip-country", "x-vercel-ip-city", "x-vercel-ip-country-region",
+          "x-vercel-ip-continent", "x-vercel-ip-latitude", "x-vercel-ip-longitude",
+          "x-vercel-ip-postal-code", "x-vercel-ip-timezone", "x-vercel-ip-as-number",
+          "user-agent", "referer", "accept-language",
+          "x-vercel-ja4-digest",            # TLS 지문 — IP 없이도 같은 기기를 알아본다
+          "x-vercel-id")                    # 어느 지역에서 돌았나
+
+
+def 접속정보(request: Request) -> dict:
+    """IP 와 위치·기기 정보. **사용자 결정으로 전부 담는다.**
+
+    IP 는 쉼표로 여러 개가 올 수 있다 (프록시를 거치면). 맨 앞이 실제 접속자다.
+    """
+    h = request.headers
+    ip = (h.get("x-forwarded-for") or h.get("x-real-ip") or "").split(",")[0].strip()
+    밖 = {"ip": ip or None}
+    밖.update({k.replace("x-vercel-ip-", "").replace("x-vercel-", ""): h.get(k)
+               for k in 접속헤더 if h.get(k)})
+    return 밖
+
+
 def _version() -> dict:
     m = STATE["meta"] or {}
     return {"모델": m.get("name"), "만든 날": m.get("만든 날"),
@@ -145,16 +169,17 @@ async def predict(request: Request):
     # 꺼내지 않으면 애초에 들어올 수가 없다. 세션 번호(sid)는 화면이 만들어 보낸다.
     sid = answers.get("sid")
     적음 = {k: v for k, v in answers.items() if k != "sid"}
+    접속 = 접속정보(request)
 
     try:
         row = A.to_model(answers)
     except A.적용대상아님 as e:
         # **확률을 넣지 않는다.** 되묻는 화면이 아니라 설명하는 화면을 보여야 한다.
-        S.기록("답", {"sid": sid, "결과": "적용대상아님", "이유": str(e), "답": 적음})
+        S.기록("답", {"sid": sid, "결과": "적용대상아님", "이유": str(e), "답": 적음, "접속": 접속})
         return JSONResponse(status_code=422, content={"eligible": False, "reason": str(e),
                                           **_version()})
     except A.입력오류 as e:
-        S.기록("답", {"sid": sid, "결과": "입력오류", "이유": str(e), "답": 적음})
+        S.기록("답", {"sid": sid, "결과": "입력오류", "이유": str(e), "답": 적음, "접속": 접속})
         return JSONResponse(status_code=400, content={"error": str(e)})
 
     p = float(M.onnx_predict(ONNX, row, STATE["meta"]["입력"])[0])
@@ -164,7 +189,8 @@ async def predict(request: Request):
     들어간값 = {k: (None if pd.isna(v) else float(v)) for k, v in row.iloc[0].items()}
     S.기록("답", {"sid": sid, "결과": "확률", "확률": round(p, 6),
                 "답": 적음, "입력": 들어간값,
-                "모델": STATE["meta"].get("name"), "모델날짜": STATE["meta"].get("만든 날")})
+                "모델": STATE["meta"].get("name"), "모델날짜": STATE["meta"].get("만든 날"),
+                "접속": 접속})
     return {"eligible": True, "probability": round(p, 6), **_version()}
 
 
