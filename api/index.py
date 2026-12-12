@@ -137,7 +137,12 @@ def 접속정보(request: Request) -> dict:
      "htn_dx", "htn_med", "dyslip_dx", "dyslip_med", "smoked_ever", "smoking_now",
      "drink_freq", "binge_freq")
 관문 = ("나이", "진단있음", "진단모름", "임신중", "임신모름", "체질량")
-자리 = 칸 + ("막힘", "확인", "결과")            # 떠남 이 가리킬 수 있는 곳
+자리 = 칸 + ("막힘", "확인", "결과")            # 떠남·건의 가 가리킬 수 있는 곳
+의향 = ("받아볼생각", "아니오", "이미예정")
+
+# 무엇 → 그 일에 허용되는 `어디`. (None,) 은 "어디가 없어야 한다" 는 뜻이다.
+하는일 = {"시작": (None,), "막힘": 관문, "떠남": 자리,
+        "열림": (None,), "마침": (None,), "의향": 의향}
 
 상한 = 4096            # 설문 15칸은 실제로 300바이트쯤이다. 넉넉히 열 배 넘게 둔다
 
@@ -269,12 +274,11 @@ async def event(request: Request):
         return JSONResponse(status_code=400, content={"error": "sid 가 이상하다"})
 
     무엇 = 몸.get("무엇")
-    if 무엇 not in ("시작", "막힘", "떠남"):
+    if 무엇 not in 하는일:
         return JSONResponse(status_code=400, content={"error": f"모르는 일: {무엇!r}"})
 
     어디 = 몸.get("어디")
-    맞는자리 = {"시작": (None,), "막힘": 관문, "떠남": 자리}[무엇]
-    if 어디 not in 맞는자리:
+    if 어디 not in 하는일[무엇]:
         return JSONResponse(status_code=400,
                             content={"error": f"{무엇} 의 자리가 아니다: {어디!r}"})
 
@@ -287,9 +291,90 @@ async def event(request: Request):
             return JSONResponse(status_code=400, content={"error": f"{k} 가 이상하다"})
         셈[k] = v
 
+    # ── 마침이 실어오는 것 — 세션에 딸린 값이라 답과 따로 온다 ──────────────
+    #
+    # `머문시간` 은 열쇠가 **질문 id** 이고 값이 수다. 그래서 자유 입력이
+    # 아니다 — 이 엔드포인트의 "목록 밖은 안 받는다" 가 그대로 유지된다.
+    # 열쇠를 안 보면 여기가 아무 글자나 들어오는 구멍이 된다.
+    if "머문시간" in 몸:
+        t = 몸["머문시간"]
+        if not isinstance(t, dict) or len(t) > len(칸):
+            return JSONResponse(status_code=400, content={"error": "머문시간 이 이상하다"})
+        밖 = sorted(set(t) - set(칸))
+        if 밖:
+            return JSONResponse(status_code=400,
+                                content={"error": f"머문시간 에 모르는 칸: {밖[:3]}"})
+        for k, v in t.items():
+            if isinstance(v, bool) or not isinstance(v, (int, float)) or not 0 <= v <= 3600:
+                return JSONResponse(status_code=400,
+                                    content={"error": f"머문시간[{k}] 이 이상하다"})
+        셈["머문시간"] = {k: round(float(v), 1) for k, v in t.items()}
+
+    if "고친칸" in 몸:
+        g = 몸["고친칸"]
+        if not isinstance(g, list) or len(g) > 20:
+            return JSONResponse(status_code=400, content={"error": "고친칸 이 이상하다"})
+        밖 = sorted({x for x in g if x not in 칸})
+        if 밖:
+            return JSONResponse(status_code=400,
+                                content={"error": f"고친칸 에 모르는 칸: {밖[:3]}"})
+        셈["고친칸"] = g               # 같은 칸이 두 번 있어도 둔다 — 횟수가 보인다
+
+    # ── 열림이 실어오는 것 — **자유 문자열이 들어오는 유일한 곳** ───────────
+    # 주소창 질의와 referrer 는 우리가 정할 수 없는 값이다. 그래서 내용은 보지
+    # 않고 길이만 자른다. 자르는 쪽이 거절보다 낫다 — 유입은 잃으면 끝이다.
+    if "유입" in 몸:
+        u = 몸["유입"]
+        if not isinstance(u, dict) or set(u) - {"q", "ref"}:
+            return JSONResponse(status_code=400, content={"error": "유입 이 이상하다"})
+        셈["유입"] = {k: str(v)[:200] for k, v in u.items() if v}
+
     S.기록("일", {"sid": sid, "무엇": 무엇, **({"어디": 어디} if 어디 else {}), **셈,
                 "접속": 접속정보(request)})
     return Response(status_code=204)
+
+# ── 건의 ────────────────────────────────────────────────────────────────
+# `/api/event` 에 넣지 않는다. 그 엔드포인트는 **자유 입력을 원리적으로 받지
+# 않는다** 는 성질이 있고, 한 군데라도 열면 그 보장이 사라진다. 사람이 쓴 글은
+# 여기로만 들어온다 — 어느 길에 그런 글이 있는지가 한눈에 보여야 한다.
+#
+# 글자수를 따로 세지 않는다. 본문 상한(4096바이트)이 이미 한글 1300자쯤에서
+# 막는다. 대신 **넘으면 왜 안 됐는지 말해준다** — 아무 말 없이 사라지는 것이
+# 건의 화면에서 제일 나쁜 결말이다. 사용자 결정으로 "이름·연락처를 적지
+# 마세요" 같은 안내는 넣지 않는다. 누가 적으면 그대로 저장된다.
+
+
+@app.post("/api/suggest")
+async def suggest(request: Request):
+    적힌크기 = request.headers.get("content-length")
+    if 적힌크기 and 적힌크기.isdigit() and int(적힌크기) > 상한:
+        return JSONResponse(status_code=413,
+                            content={"error": "글이 너무 길어요. 조금 줄여주세요."})
+    raw = await request.body()
+    if len(raw) > 상한:
+        return JSONResponse(status_code=413,
+                            content={"error": "글이 너무 길어요. 조금 줄여주세요."})
+    try:
+        몸 = json.loads(raw)
+        assert isinstance(몸, dict)
+    except Exception:                                        # noqa: BLE001
+        return JSONResponse(status_code=400, content={"error": "본문이 JSON 이 아니다"})
+
+    sid = 몸.get("sid")
+    if not isinstance(sid, str) or not re.fullmatch(r"[A-Za-z0-9-]{1,36}", sid):
+        return JSONResponse(status_code=400, content={"error": "sid 가 이상하다"})
+
+    글 = 몸.get("글")
+    if not isinstance(글, str) or not 글.strip():
+        return JSONResponse(status_code=400, content={"error": "글이 비었다"})
+
+    어디 = 몸.get("어디")
+    if 어디 is not None and 어디 not in 자리:
+        return JSONResponse(status_code=400, content={"error": f"모르는 자리: {어디!r}"})
+
+    S.기록("건의", {"sid": sid, "글": 글.strip(), **({"어디": 어디} if 어디 else {}),
+                 "접속": 접속정보(request)})
+    return {"받았어요": True}
 
 # ── 정적 화면. **반드시 API 라우트보다 뒤에 둔다** ────────────────────────
 # Vercel 의 FastAPI 빌더는 **앱을 import 해서 StaticFiles mount 를 찾아** 그
