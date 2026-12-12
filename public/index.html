@@ -93,8 +93,6 @@ header{position:sticky;top:0;z-index:5;background:var(--paper);
 .base b{color:var(--ink);font-weight:600}
 .fine{font-size:.88rem;color:var(--ink2);margin:0}
 .fine a{color:var(--accent)}
-footer{border-top:1px solid var(--rule);margin-top:3rem;padding-top:1rem;
-  font-size:.82rem;color:var(--ink2)}
 @media (prefers-reduced-motion:no-preference){
   /* #ask 안에 있는 것만 **새 말**이다. 기록(#log)은 다시 그려도 움직이지 않는다 —
      상태에서 전부 다시 그리는 설계라서, 애니메이션을 .turn 전체에 걸면 답할 때마다
@@ -104,6 +102,10 @@ footer{border-top:1px solid var(--rule);margin-top:3rem;padding-top:1rem;
   @keyframes in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
 }
 </style>
+<!-- Vercel Web Analytics. 우리 도메인에서 나가는 요청(/_vercel/insights/)이라
+     방문자 IP 가 제3자로 가지 않는다. 쿠키를 쓰지 않고, 답한 내용은 보내지 않는다 —
+     페이지를 봤다는 것만 센다. -->
+<script defer src="/_vercel/insights/script.js"></script>
 </head>
 <body>
 <div class="wrap">
@@ -113,9 +115,6 @@ footer{border-top:1px solid var(--rule);margin-top:3rem;padding-top:1rem;
 </header>
 <main class="log" id="log" aria-live="polite"></main>
 <div id="ask" class="ask"></div>
-<footer>
-  국민건강영양조사 9기(2022–2023) 자료로 만들었습니다. 진단이 아니고, 검사를 대신하지도 않습니다.
-</footer>
 </div>
 
 <script>
@@ -239,7 +238,7 @@ function gate(A){
     head:"임신 중에는 혈당을 판정하는 기준 자체가 달라요.",
     fix:["pregnant"],
     body:["임신성 당뇨는 다른 기준으로 보기 때문에, 이 숫자를 보여드리면 다른 자로 잰 값이 돼요. 모델을 만들 때도 임신 중인 분은 제외했어요.",
-          "임신 중 혈당은 보통 <strong>24~28주에 산부인과에서</strong> 따로 검사해요. 대한당뇨병학회 자료에서 2023년 임신부의 12.4%가 임신성 당뇨로 집계됐어요 — 드문 일이 아니고, 그래서 따로 검사해요."]};
+          "임신 중 혈당은 보통 <strong>24~28주에 산부인과에서</strong> 따로 검사해요. 대한당뇨병학회 자료에서 2023년 국내 출산 100건 가운데 12건쯤에서 임신성 당뇨가 확인됐어요 — 드문 일이 아니고, 그래서 따로 검사해요."]};
 
   if (A.height_cm && A.weight_kg){
     const bmi = A.weight_kg / Math.pow(A.height_cm/100, 2);
@@ -309,7 +308,7 @@ function shown(q){                      // 사용자가 고른 보기의 글자
 function draw(){
   let h = say("안녕하세요. 혈액검사를 받으면 혈당이 기준을 넘을 가능성이 얼마나 되는지 알려드려요.",
     "진단이 아니에요. 검사를 대신하지도 않아요. <strong>검사를 받아볼 만한지 가늠해 보는 용도예요.</strong>",
-    "질문은 열 개에서 열다섯 개쯤이고 2분이면 끝나요. 적으신 내용은 저장하지 않고, 기록에도 남기지 않아요.");
+    "질문은 열 개에서 열다섯 개쯤이고 2분이면 끝나요. <strong>적으신 답은 서버에 저장하지 않아요</strong> — 몇 분이 들어왔는지만 세고 있어요.");
 
   for (const id of answered()){
     h += qSay(byId(id));
@@ -437,7 +436,8 @@ function result(p){
     <p class="fine"><strong>이 숫자는 진단이 아니에요.</strong> 검사를 받으면 공복혈당이
        110mg/dL 이상이거나 당화혈색소가 6.1% 이상으로 나올 가능성을 추정한 거예요.
        검사가 필요한지는 진료 지침을 따라요 —
-       <a href="https://www.diabetes.or.kr/bbs/?code=guide" target="_blank" rel="noopener">2025 대한당뇨병학회 진료지침</a>.</p>
+       <a href="https://www.diabetes.or.kr/bbs/?code=guide" target="_blank" rel="noopener">2025 대한당뇨병학회 진료지침</a>.
+       자료 출처는 질병관리청 국민건강영양조사 9기(2022–2023)예요.</p>
   </div></div>`;
   drawSegs();
   window.scrollTo({top:document.body.scrollHeight, behavior:"smooth"});
