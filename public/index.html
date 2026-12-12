@@ -232,20 +232,24 @@ const Q = [
 /* ── 적용 대상 판정. prep/app_input.py 의 check_eligible 과 짝이다 ──── */
 function gate(A){
   if (A.age !== undefined && A.age < MIN_AGE) return {
-    head:"이 결과는 성인을 대상으로 만든 예측이에요.", fix:["age"],
+    head:"이 결과는 성인을 대상으로 만든 예측이에요.",
+    why:"나이", fix:["age"],
     body:["만 19세 이상 자료로 만든 모델이라, 만 19세 미만에는 예측 결과를 보여드릴 수 없어요."]};
 
   if (A.dm_dx === "있다") return {
+    why:"진단있음",
     head:"당뇨병 진단을 이미 받으신 분께는 결과를 보여드릴 수 없어요.",
     body:["이 모델은 당뇨병 진단 이력이 없는 분의 검사 결과를 추정해요. 치료 중이시면 담당 의료진의 안내를 따라주세요."],
     fix:["dm_dx"]};
   if (A.dm_dx === "모른다") return {
-    head:"진단을 받으셨는지 확실하지 않으면 결과를 보여드릴 수 없어요.", fix:["dm_dx"],
+    head:"진단을 받으셨는지 확실하지 않으면 결과를 보여드릴 수 없어요.",
+    why:"진단모름", fix:["dm_dx"],
     body:["모델을 만들 때도 진단 여부가 불분명한 분은 제외했어요. 건강검진 결과지나 진료 기록을 확인하신 뒤에 다시 와주세요."]};
 
   if (A.sex === "여" && A.pregnant !== undefined && A.pregnant !== "아니오") return {
     head:A.pregnant === "모른다" ? "임신 여부가 확실하지 않으면 결과를 보여드릴 수 없어요."
                                : "임신 중에는 혈당을 판정하는 기준이 달라요.",
+    why:A.pregnant === "모른다" ? "임신모름" : "임신중",
     fix:["pregnant"],
     body:["임신성 당뇨는 다른 기준으로 보기 때문에, 이 숫자를 보여드리면 다른 자로 잰 값이 돼요. 모델을 만들 때도 임신 중인 분은 제외했어요.",
           "임신 중 혈당은 보통 <strong>24~28주에 산부인과에서</strong> 따로 검사해요. 대한당뇨병학회 자료에서 2023년 국내 출산 100건 가운데 12건쯤에서 임신성 당뇨가 확인됐어요 — 드문 일이 아니고, 그래서 따로 검사해요."]};
@@ -253,6 +257,7 @@ function gate(A){
   if (A.height_cm && A.weight_kg){
     const bmi = A.weight_kg / Math.pow(A.height_cm/100, 2);
     if (bmi < BMI_LO || bmi > BMI_HI) return {
+      why:"체질량",
       head:"이 키와 몸무게로는 결과를 보여드릴 수 없어요.",
       fix:["height_cm","weight_kg"],      // 어느 쪽이 오타인지 앱은 알 수 없다
       body:["계산된 체질량지수는 <strong>"+bmi.toFixed(2)+"</strong>이고, 이 앱이 결과를 내는 범위는 "+BMI_LO.toFixed(1)+"~"+BMI_HI.toFixed(1)+"이에요.",
@@ -274,6 +279,31 @@ const nextQ = () => Q.find(q => A[q.id] === undefined && applies(q));
 const answered = () => Q.filter(q => A[q.id] !== undefined && applies(q));
 
 const SID = (crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2)).slice(0, 12);
+
+/* ── 어디서 그만뒀나 ──────────────────────────────────────────────
+   끝까지 답한 사람은 /api/predict 가 남긴다. 여기서 남기는 것은 **그러지
+   않은 사람**이다. 보내는 것은 미리 정해둔 이름뿐이고, 사람이 적은 값(나이·
+   키·몸무게)은 한 글자도 보내지 않는다. 실패해도 화면은 그대로 간다. */
+let 시작보냄 = false, 떠남보냄 = false, 고친횟수 = 0, 결과봤다 = false;
+
+function ev(무엇, 어디, 떠나며){
+  const 몸 = JSON.stringify({sid:SID, 무엇, ...(어디 ? {어디} : {}),
+                             깊이:answered().length, 고침:고친횟수});
+  /* 창을 닫는 중에는 fetch 가 취소된다 — 그래서 이탈 기록이 통째로 날아간다.
+     sendBeacon 은 문서가 사라진 뒤에도 브라우저가 대신 보낸다. */
+  if (떠나며 && navigator.sendBeacon)
+    return navigator.sendBeacon("/api/event", new Blob([몸], {type:"application/json"}));
+  fetch("/api/event", {method:"POST", headers:{"Content-Type":"application/json"},
+                       body:몸, keepalive:true}).catch(() => {});
+}
+
+/* 탭을 옮길 때마다 보내면 한 사람이 여러 줄이 된다. **한 번만** 보내고,
+   결과를 이미 본 사람은 보내지 않는다. */
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState !== "hidden" || 떠남보냄 || 결과봤다 || !시작보냄) return;
+  떠남보냄 = true;
+  ev("떠남", stopped ? "막힘" : (nextQ() ? nextQ().id : "확인"), true);
+});
 
 const logEl = document.getElementById("log");
 const askEl = document.getElementById("ask");
@@ -381,6 +411,8 @@ function put(id, value){
   for (const q of Q)                    // 앞 답이 바뀌어 안 묻게 된 칸은 버린다
     if (A[q.id] !== undefined && !applies(q)) { delete A[q.id]; }
   stopped = gate(A);
+  if (!시작보냄) { 시작보냄 = true; ev("시작"); }
+  if (stopped) ev("막힘", stopped.why);   // 플래그가 아니라 **줄**. 또 막히면 또 남는다
   // 답한 직후에 다음 질문이 **곧바로** 뜨면 폼처럼 읽힌다. 짧게 뜸을 둔다.
   questionTimer = setTimeout(() => { questionTimer = undefined; draw(); }, 420);
   draw();
@@ -402,6 +434,7 @@ function edit(id){
   request?.abort();
   request = null;
   submitFailed = false;
+  고친횟수++;
   delete A[id];
   stopped = gate(A);
   draw();
@@ -457,6 +490,7 @@ async function submit(){
 }
 
 function result(p){
+  결과봤다 = true;
   const pct = (p * 100).toFixed(1);
   const b = band(A.age), [pos, n] = BASE[b][A.sex];
   const cell = pos / n * 100;

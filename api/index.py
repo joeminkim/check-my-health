@@ -27,6 +27,7 @@ Python 상한 500 MB 안에 들지만, **덜 가져가면 cold start 가 짧고 
 from __future__ import annotations
 
 import logging
+import re
 import sys
 import time
 from contextlib import asynccontextmanager
@@ -34,7 +35,7 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Request, Response
 from fastapi.responses import JSONResponse
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -193,6 +194,71 @@ async def predict(request: Request):
                 "접속": 접속})
     return {"eligible": True, "probability": round(p, 6), **_version()}
 
+
+# ── 어디서 그만뒀나 ──────────────────────────────────────────────────────
+# `/api/predict` 는 **끝까지 답한 사람만** 남긴다. 중간에 닫은 사람과 관문에
+# 막힌 사람은 기록에 아예 없다 — 지금은 "몇 명이 왔다 갔는지" 를 셀 수 없다.
+#
+# 그래서 세 가지만 받는다. 더 받으면 사람마다 한 줄씩 늘어나고, 자유 입력을
+# 받으면 그 줄에 무엇이 들어올지 우리가 정할 수 없다.
+#
+#   시작   첫 답을 넣었다          → 분모. 이 sid 가 "답" 에 없으면 그만둔 것이다
+#   막힘   관문에 걸렸다           → **한 번에 한 줄.** 두 번 걸리면 두 줄이다
+#   떠남   화면을 닫거나 숨겼다    → 그때 보고 있던 칸
+#
+# 막힘을 플래그가 아니라 **줄로** 남기는 이유는, 플래그로는 "고쳐서 또 막혔다"
+# 를 셀 수 없기 때문이다. 줄로 남기면 sid 로 묶어서 세면 된다.
+칸 = ("age", "dm_dx", "sex", "pregnant", "height_cm", "weight_kg", "dm_family",
+     "htn_dx", "htn_med", "dyslip_dx", "dyslip_med", "smoked_ever", "smoking_now",
+     "drink_freq", "binge_freq")
+관문 = ("나이", "진단있음", "진단모름", "임신중", "임신모름", "체질량")
+자리 = 칸 + ("막힘", "확인", "결과")            # 떠남 이 가리킬 수 있는 곳
+
+
+@app.post("/api/event")
+async def event(request: Request):
+    """무엇을 받을지 **목록으로** 정해두고, 목록에 없으면 받지 않는다.
+
+    자유 입력을 받지 않는 것이 핵심이다. 화면에서 사람이 적은 값(키·몸무게·나이)
+    은 여기로 **한 글자도** 오지 않는다 — 그건 `/api/predict` 가 받는다.
+    여기 오는 것은 `칸`·`관문` 목록에 있는 **이름뿐**이다.
+
+    목록에 없는 것을 400 으로 되돌리는 이유: 조용히 받아주면 화면 쪽 오타를
+    영원히 모른 채 **빈 통계를 모으게** 된다. 검산이 실패할 수 있어야 한다.
+    """
+    try:
+        몸 = await request.json()
+    except Exception:
+        return JSONResponse(status_code=400, content={"error": "JSON 이 아니다"})
+    if not isinstance(몸, dict):
+        return JSONResponse(status_code=400, content={"error": "객체가 아니다"})
+
+    sid = 몸.get("sid")
+    if not isinstance(sid, str) or not re.fullmatch(r"[A-Za-z0-9-]{1,36}", sid):
+        return JSONResponse(status_code=400, content={"error": "sid 가 이상하다"})
+
+    무엇 = 몸.get("무엇")
+    if 무엇 not in ("시작", "막힘", "떠남"):
+        return JSONResponse(status_code=400, content={"error": f"모르는 일: {무엇!r}"})
+
+    어디 = 몸.get("어디")
+    맞는자리 = {"시작": (None,), "막힘": 관문, "떠남": 자리}[무엇]
+    if 어디 not in 맞는자리:
+        return JSONResponse(status_code=400,
+                            content={"error": f"{무엇} 의 자리가 아니다: {어디!r}"})
+
+    셈 = {}
+    for k in ("깊이", "고침"):
+        v = 몸.get(k)
+        if v is None:
+            continue
+        if not isinstance(v, int) or isinstance(v, bool) or not 0 <= v <= 99:
+            return JSONResponse(status_code=400, content={"error": f"{k} 가 이상하다"})
+        셈[k] = v
+
+    S.기록("일", {"sid": sid, "무엇": 무엇, **({"어디": 어디} if 어디 else {}), **셈,
+                "접속": 접속정보(request)})
+    return Response(status_code=204)
 
 # ── 정적 화면. **반드시 API 라우트보다 뒤에 둔다** ────────────────────────
 # Vercel 의 FastAPI 빌더는 **앱을 import 해서 StaticFiles mount 를 찾아** 그
