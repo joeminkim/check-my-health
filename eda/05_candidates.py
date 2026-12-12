@@ -11,6 +11,8 @@
       python3 eda/05_candidates.py D        A 와 이름이 D 로 시작하는 모델만
       python3 eda/05_candidates.py --curve B3 "C EBM(상호0,칸1024)" D
                                             비교 대신 학습 곡선 (탐색 — 선택 규칙과 무관)
+      python3 eda/05_candidates.py --rounds D
+                                            XGBoost 의 나무 수에 따른 log loss·AUROC (탐색)
       EBM·XGBoost 는 `interpret`·`xgboost` 가 필요하다. 프로젝트 환경에는 없어서, 2026-12-12 실행은
       interpret-core 0.7.8·xgboost 3.2.0 을 깐 별도 환경(sklearn 1.9.1·numpy 2.4.6·pandas 3.0.5 로 맞춤)에서 했다.
 """
@@ -139,6 +141,63 @@ def fit(name, idx):
 
 # ── 학습 곡선 (탐색) ─────────────────────────────────────────────────────────
 folds = list(StratifiedGroupKFold(5, shuffle=True, random_state=SEED).split(Xp, strata, psu))
+tr22, te23 = np.where(year == 2022)[0], np.where(year == 2023)[0]
+
+# ── XGBoost 나무 수에 따른 log loss·AUROC (탐색) ─────────────────────────────
+# 안쪽에서 고른 설정으로 **멈추지 않고** 2000그루까지 쌓아, AUROC 로 멈춘 자리에서 log loss 가
+# 아직 내려가던 중이었는지 다시 오르던 중이었는지 본다. 같은 시드·같은 분할이라 멈춘 자리까지의
+# 나무는 실제 모델과 같다. 평가 자료의 곡선은 보기만 한다 — 선택은 이미 끝났다.
+if "--rounds" in sys.argv:
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    import xgboost as xgb
+    runs, rec = [(f"겹 {k + 1}", tr, te) for k, (tr, te) in enumerate(folds)] + [("2022→2023", tr22, te23)], []
+    for label, tr, te in runs:
+        tuned = TunedXGB().fit(Xp.iloc[tr], None)
+        cfg = {k: XGB_LOG[-1][k] for k in ("max_depth", "min_child_weight", "subsample")}
+        a, b = next(GroupShuffleSplit(1, test_size=0.15, random_state=SEED).split(tr, groups=psu[tr]))
+        m = xgb.XGBClassifier(n_estimators=2000, learning_rate=0.05, eval_metric=["logloss", "auc"],
+                              random_state=SEED, **cfg)
+        m.fit(Z[tr[a]], y[tr[a]], eval_set=[(Z[tr[b]], y[tr[b]]), (Z[te], y[te])], verbose=False)
+        ev = m.evals_result()
+        stop = tuned.m.best_iteration + 1
+        # 멈춘 자리까지의 나무가 실제 모델과 같은지 — 다르면 이 그림은 다른 모델의 것이다
+        same = np.allclose(m.predict_proba(Z[te], iteration_range=(0, stop))[:, 1],
+                           tuned.m.predict_proba(Z[te])[:, 1], atol=1e-6)
+        if not same:
+            raise ValueError(f"{label}: 멈춘 자리까지의 나무가 실제 모델과 다르다")
+        vl, va, tl = (np.array(ev["validation_0"]["logloss"]), np.array(ev["validation_0"]["auc"]),
+                      np.array(ev["validation_1"]["logloss"]))
+        rec.append({"학습": label, "설정": f"깊이{cfg['max_depth']}·잎{cfg['min_child_weight']}·sub{cfg['subsample']}",
+                    "AUROC로 멈춘 나무": stop, "검증 log loss 최저 나무": int(vl.argmin()) + 1,
+                    "검증 ll @멈춤": vl[stop - 1], "검증 ll 최저": vl.min(), "검증 ll @2000": vl[-1],
+                    "평가 ll @멈춤": tl[stop - 1], "평가 ll 최저 나무": int(tl.argmin()) + 1,
+                    "평가 ll 최저": tl.min(), "평가 ll @2000": tl[-1], "_v": vl, "_a": va, "_t": tl})
+        print(f"  {label} 끝", flush=True)
+    pd.set_option("display.width", 220)
+    print("\nXGBoost — 나무 수에 따른 log loss (검증 = 멈춤 판단용 15%, 평가 = 보기만)")
+    print(pd.DataFrame([{k: v for k, v in r.items() if not k.startswith("_")} for r in rec]).round(5).to_string())
+
+    plt.rcParams["font.family"] = "Apple SD Gothic Neo"
+    plt.rcParams["axes.unicode_minus"] = False
+    fig, axes = plt.subplots(1, 3, figsize=(16, 4.6))
+    for r in rec:
+        hi = r["학습"] == "2022→2023"
+        kw = dict(color="#c0392b" if hi else "#2471a3", lw=1.6 if hi else 1, alpha=1 if hi else .6)
+        xs = np.arange(1, len(r["_v"]) + 1)
+        for ax, key in zip(axes, ["_v", "_a", "_t"]):
+            ax.plot(xs, r[key], label=r["학습"] if key == "_v" and (hi or r["학습"] == "겹 1") else None, **kw)
+            ax.plot(r["AUROC로 멈춘 나무"], r[key][r["AUROC로 멈춘 나무"] - 1], "o", ms=6, mfc="white", mec=kw["color"], mew=1.6)
+    for ax, t in zip(axes, ["검증 자료 log loss (멈춤 판단용 15%)", "검증 자료 AUROC (이것으로 멈췄다)", "평가 자료 log loss (보기만)"]):
+        ax.set_title(t, fontsize=10); ax.set_xlabel("나무 수"); ax.set_xscale("log"); ax.grid(alpha=.3)
+    axes[0].legend(fontsize=8, title="파랑 = 교차검증 5겹", title_fontsize=8)
+    fig.suptitle("XGBoost — 나무를 2000그루까지 쌓았을 때 (○ = AUROC 로 실제 멈춘 자리), 탐색", fontsize=12)
+    fig.tight_layout()
+    out = ROOT / "docs/eda_05_xgb_rounds.png"
+    fig.savefig(out, dpi=150, bbox_inches="tight")
+    print(f"\n저장: {out.relative_to(ROOT)}")
+    sys.exit(0)
 if CURVE:
     import matplotlib
     matplotlib.use("Agg")
@@ -157,28 +216,36 @@ if CURVE:
                     rows_out.append({"모델": name, "비율": f, "겹": k, "반복": r, "학습 인원": len(sub),
                                      "검증 AUROC": roc_auc_score(y[te], pv),
                                      "학습 AUROC": roc_auc_score(y[sub], pt),
-                                     "검증 log loss": log_loss(y[te], pv)})
+                                     "검증 log loss": log_loss(y[te], pv),
+                                     "학습 log loss": log_loss(y[sub], pt)})
         print(f"  {name} 끝", flush=True)
     lc = pd.DataFrame(rows_out)
     g = lc.groupby(["모델", "비율"])
     tab = g.agg(학습인원=("학습 인원", "mean"), 학습AUROC=("학습 AUROC", "mean"),
                 검증AUROC=("검증 AUROC", "mean"), 검증AUROC_최소=("검증 AUROC", "min"),
-                검증AUROC_최대=("검증 AUROC", "max"), 검증logloss=("검증 log loss", "mean"), 학습수=("겹", "size"))
+                검증AUROC_최대=("검증 AUROC", "max"), 학습logloss=("학습 log loss", "mean"),
+                검증logloss=("검증 log loss", "mean"), 검증logloss_최소=("검증 log loss", "min"),
+                검증logloss_최대=("검증 log loss", "max"), 학습수=("겹", "size"))
     pd.set_option("display.width", 200)
     print("\n학습 곡선 — 교차검증 5겹, 학습 겹을 조사구 단위로 줄임 (100% 외 3번 반복)")
     print(tab.round(4).to_string())
 
     plt.rcParams["font.family"] = "Apple SD Gothic Neo"
     plt.rcParams["axes.unicode_minus"] = False
-    fig, axes = plt.subplots(1, len(MODELS), figsize=(4.2 * len(MODELS), 4), sharey=True)
-    for ax, name in zip(np.atleast_1d(axes), MODELS):
+    fig, axes = plt.subplots(2, len(MODELS), figsize=(4.2 * len(MODELS), 7.6), sharey="row", squeeze=False)
+    for j, name in enumerate(MODELS):
         t = tab.loc[name]
         n_ = t["학습인원"].values
-        ax.plot(n_, t["학습AUROC"], "o--", color="#999", label="학습 자료")
-        ax.plot(n_, t["검증AUROC"], "o-", color="#2471a3", label="처음 보는 자료")
-        ax.fill_between(n_, t["검증AUROC_최소"], t["검증AUROC_최대"], color="#2471a3", alpha=.15)
-        ax.set_title(name, fontsize=10); ax.set_xlabel("학습 인원"); ax.grid(alpha=.3)
-    np.atleast_1d(axes)[0].set_ylabel("AUROC"); np.atleast_1d(axes)[0].legend(fontsize=8)
+        for i, (met, lab) in enumerate([("AUROC", "AUROC (높을수록 좋음)"), ("logloss", "log loss (낮을수록 좋음)")]):
+            ax = axes[i, j]
+            ax.plot(n_, t[f"학습{met}"], "o--", color="#999", label="학습 자료")
+            ax.plot(n_, t[f"검증{met}"], "o-", color="#2471a3", label="처음 보는 자료")
+            ax.fill_between(n_, t[f"검증{met}_최소"], t[f"검증{met}_최대"], color="#2471a3", alpha=.15)
+            ax.grid(alpha=.3)
+            if i == 0: ax.set_title(name, fontsize=10)
+            else: ax.set_xlabel("학습 인원")
+            if j == 0: ax.set_ylabel(lab)
+    axes[0, 0].legend(fontsize=8)
     fig.suptitle("학습 곡선 — 2022–23년, 탐색 (띠는 겹·반복의 최소~최대)", fontsize=12)
     fig.tight_layout()
     out = ROOT / "docs/eda_05_learning_curve.png"
@@ -187,7 +254,6 @@ if CURVE:
     sys.exit(0)
 
 # ── 두 평가 ──────────────────────────────────────────────────────────────────
-tr22, te23 = np.where(year == 2022)[0], np.where(year == 2023)[0]
 
 pred = {"교차검증": {}, "2022→2023": {}}
 knots = {}
