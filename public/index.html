@@ -147,7 +147,7 @@ const SEGS = ["기본","몸","병력","생활"];
 /* ── 질문. 순서는 docs/app_script.md ─────────────────────────────── */
 const Q = [
  {id:"age", seg:0, kind:"num", unit:"세", int:true, lo:1, hi:AGE_MAX,
-  lead:"먼저 두 가지만 확인할게요. 이 앱을 쓸 수 있는 분인지 보려고요.",
+  lead:"먼저 이 앱의 적용 대상인지 확인할게요.",
   ask:"만 나이가 어떻게 되세요?", label:"만 나이", suffix:"세"},
 
  {id:"dm_dx", seg:0, ask:"의사에게 당뇨병 진단을 받으신 적 있어요?",
@@ -163,14 +163,15 @@ const Q = [
 
  {id:"height_cm", seg:1, kind:"num", unit:"cm", lo:HT[0], hi:HT[1],
   lead:"키와 몸무게로 체질량지수를 계산해요.",
-  ask:"키가 몇 cm 세요?", label:"키", suffix:"cm"},
+  ask:"키가 몇 cm인가요?", label:"키", suffix:"cm"},
 
  {id:"weight_kg", seg:1, kind:"num", unit:"kg", lo:WT[0], hi:WT[1],
-  ask:"몸무게는 몇 kg 세요?", label:"몸무게", suffix:"kg",
+  ask:"몸무게는 몇 kg인가요?", label:"몸무게", suffix:"kg",
   note:["가장 최근에 재신 값으로 적어주세요."]},
 
- {id:"dm_family", seg:2, ask:"부모님이나 형제자매 중에 당뇨병이 있는 분 계세요?",
-  note:["친부모와 친형제자매만요. 조부모나 배우자는 빼고 생각해 주세요.",
+ {id:"dm_family", seg:2, ask:"부모님이나 형제자매 중에 의사에게 당뇨병 진단을 받은 분이 계세요?",
+  note:["한 분이라도 진단받으셨으면 <strong>있다</strong>예요.",
+        "확인된 진단은 없지만 한 분이라도 진단 여부를 모르면 <strong>잘 모르겠다</strong>예요.",
         "형제자매가 없으시면 부모님만 보고 답해 주세요."],
   label:"가족력", opts:[["있다","있다"],["없다","없다"],["잘 모르겠다","모른다"]]},
 
@@ -221,13 +222,11 @@ function gate(A){
   if (A.age !== undefined && A.age < MIN_AGE) return {
     head:"이 결과는 성인을 대상으로 만든 예측이에요.",
     fix:["age"],
-    body:["열아홉 살 미만은 보여드릴 수 없어요.",
-          "그 나이대 당뇨는 원인이 달라서, 어른 자료로 배운 이 모델이 답할 수 있는 게 아니에요. 걱정되는 증상이 있으면 소아과에서 보는 게 맞아요."]};
+    body:["만 19세 이상 자료로 만든 모델이라, 만 19세 미만에는 예측 결과를 보여드릴 수 없어요."]};
 
   if (A.dm_dx === "있다") return {
-    head:"이미 진단을 받으셨다면 이 앱은 쓸 일이 없어요.",
-    body:["이건 ‘검사를 받아볼 만한가’를 가늠하는 도구예요. 진단을 받으신 분은 이미 그 단계를 지나셨고, 모델을 만들 때도 제외했어요.",
-          "관리 중인 본인 수치가 이 추정보다 정확해요. 치료 중이시면 담당 선생님 안내를 따르시는 게 맞아요."],
+    head:"당뇨병 진단을 이미 받으신 분께는 결과를 보여드릴 수 없어요.",
+    body:["이 모델은 당뇨병 진단 이력이 없는 분의 검사 결과를 추정해요. 치료 중이시면 담당 의료진의 안내를 따라주세요."],
     fix:["dm_dx"]};
   if (A.dm_dx === "모른다") return {
     head:"진단을 받으셨는지 확실하지 않으면 결과를 보여드릴 수 없어요.",
@@ -235,7 +234,8 @@ function gate(A){
     body:["모델을 만들 때도 진단 여부가 불분명한 분은 제외했어요. 건강검진 결과지나 진료 기록을 확인하신 뒤에 다시 와주세요."]};
 
   if (A.sex === "여" && A.pregnant !== undefined && A.pregnant !== "아니오") return {
-    head:"임신 중에는 혈당을 판정하는 기준 자체가 달라요.",
+    head:A.pregnant === "모른다" ? "임신 여부가 확실하지 않으면 결과를 보여드릴 수 없어요."
+                               : "임신 중에는 혈당을 판정하는 기준이 달라요.",
     fix:["pregnant"],
     body:["임신성 당뇨는 다른 기준으로 보기 때문에, 이 숫자를 보여드리면 다른 자로 잰 값이 돼요. 모델을 만들 때도 임신 중인 분은 제외했어요.",
           "임신 중 혈당은 보통 <strong>24~28주에 산부인과에서</strong> 따로 검사해요. 대한당뇨병학회 자료에서 2023년 국내 출산 100건 가운데 12건쯤에서 임신성 당뇨가 확인됐어요 — 드문 일이 아니고, 그래서 따로 검사해요."]};
@@ -245,23 +245,23 @@ function gate(A){
     if (bmi < BMI_LO || bmi > BMI_HI) return {
       head:"이 키와 몸무게로는 결과를 보여드릴 수 없어요.",
       fix:["height_cm","weight_kg"],      // 어느 쪽이 오타인지 앱은 알 수 없다
-      body:["계산된 체질량지수가 <strong>"+bmi.toFixed(1)+"</strong> 인데, 이 앱이 결과를 내는 범위는 "+BMI_LO.toFixed(1)+"~"+BMI_HI.toFixed(1)+" 이에요.",
+      body:["계산된 체질량지수는 <strong>"+bmi.toFixed(2)+"</strong>이고, 이 앱이 결과를 내는 범위는 "+BMI_LO.toFixed(1)+"~"+BMI_HI.toFixed(1)+"이에요.",
             "이 범위는 건강 기준이 아니에요. 검사가 필요한지는 진료 지침을 따라야 해요 — 2025 대한당뇨병학회 진료지침."]};
   }
   return null;
 }
 
 /* ── 상태 ──────────────────────────────────────────────────────── */
-let waiting = false; // 다음 말을 준비하는 중 — 점 세 개를 보여준다
 const A = {};        // 답. 열쇠는 질문 id
-const asked = [];    // 물은 순서. 되돌리기와 확인 화면이 쓴다
+let questionTimer;
 let stopped = null;  // 막힌 이유
-let done = false;    // 확인 화면을 지났나
+let request = null;
+let submitFailed = false;
 
 const byId = id => Q.find(q => q.id === id);
 const applies = q => !q.when || q.when(A);
 const nextQ = () => Q.find(q => A[q.id] === undefined && applies(q));
-const answered = () => asked.filter(id => A[id] !== undefined && applies(byId(id)));
+const answered = () => Q.filter(q => A[q.id] !== undefined && applies(q));
 
 const logEl = document.getElementById("log");
 const askEl = document.getElementById("ask");
@@ -310,13 +310,13 @@ function draw(){
     "진단이 아니에요. 검사를 대신하지도 않아요. <strong>검사를 받아볼 만한지 가늠해 보는 용도예요.</strong>",
     "질문은 열 개에서 열다섯 개쯤이고 2분이면 끝나요. <strong>적으신 답은 서버에 저장하지 않아요</strong> — 몇 분이 들어왔는지만 세고 있어요.");
 
-  for (const id of answered()){
-    h += qSay(byId(id));
-    h += mine(id, shown(byId(id)));
+  for (const q of answered()){
+    h += qSay(q);
+    h += mine(q.id, shown(q));
   }
   logEl.innerHTML = h;
   drawSegs();
-  askEl.innerHTML = waiting ? typing() : (stopped ? stopArea() : (done ? "" : askArea()));
+  askEl.innerHTML = questionTimer ? typing() : (stopped ? stopArea() : askArea());
   bind();
   const f = askEl.querySelector("input"); if (f) f.focus();
   window.scrollTo({top:document.body.scrollHeight, behavior:"smooth"});
@@ -336,7 +336,7 @@ function askArea(){
   if (!q) return reviewArea();
   let h = qSay(q);
   if (q.kind === "num")
-    h += `<div class="num"><input id="v" type="text" inputmode="numeric"
+    h += `<div class="num"><input id="v" type="text" inputmode="${q.int ? "numeric" : "decimal"}"
              autocomplete="off" aria-label="${esc(q.ask)}">
            <span>${q.unit}</span><button type="button" class="go" id="ok">다음</button></div>
            <p class="err" id="err" role="alert"></p>`;
@@ -347,25 +347,24 @@ function askArea(){
 }
 
 function reviewArea(){
-  const rows = answered().map(id => {
-    const q = byId(id);
-    return `<dt>${q.label}</dt><dd><button type="button" data-edit="${id}">${esc(shown(q))}</button></dd>`;
-  }).join("");
+  const rows = answered().map(q =>
+    `<dt>${q.label}</dt><dd><button type="button" data-edit="${q.id}">${esc(shown(q))}</button></dd>`
+  ).join("");
   return `<div class="review"><h2>적으신 내용을 확인해 주세요</h2>
     <dl>${rows}</dl>
+    ${submitFailed ? '<p class="err" role="alert">지금은 결과를 계산할 수 없어요. 잠시 뒤에 다시 눌러주세요.</p>' : ""}
     <button type="button" class="go" id="submit">이대로 결과 보기</button></div>`;
 }
 
 /* ── 답 받기 ───────────────────────────────────────────────────── */
 function put(id, value){
-  if (A[id] === undefined) asked.push(id);
   A[id] = value;
   for (const q of Q)                    // 앞 답이 바뀌어 안 묻게 된 칸은 버린다
     if (A[q.id] !== undefined && !applies(q)) { delete A[q.id]; }
   stopped = gate(A);
   // 답한 직후에 다음 질문이 **곧바로** 뜨면 폼처럼 읽힌다. 짧게 뜸을 둔다.
-  waiting = true; draw();
-  setTimeout(() => { waiting = false; draw(); }, 420);
+  questionTimer = setTimeout(() => { questionTimer = undefined; draw(); }, 420);
+  draw();
 }
 
 function num(){
@@ -378,6 +377,17 @@ function num(){
   put(q.id, v);
 }
 
+function edit(id){
+  clearTimeout(questionTimer);
+  questionTimer = undefined;
+  request?.abort();
+  request = null;
+  submitFailed = false;
+  delete A[id];
+  stopped = gate(A);
+  draw();
+}
+
 function bind(){
   askEl.querySelectorAll("[data-pick]").forEach(b =>
     b.onclick = () => put(nextQ().id, b.dataset.pick));
@@ -388,7 +398,7 @@ function bind(){
   }
   const sb = document.getElementById("submit"); if (sb) sb.onclick = submit;
   document.querySelectorAll("[data-edit]").forEach(b =>
-    b.onclick = () => { delete A[b.dataset.edit]; stopped = gate(A); done = false; draw(); });
+    b.onclick = () => edit(b.dataset.edit));
 }
 
 /* 묻지 않은 칸에도 값을 넣어야 하는 경우. ⑧이 "잘 모르겠다" 면 ⑨를 묻지 않지만
@@ -402,36 +412,42 @@ function payload(){
 
 /* ── 서버에 한 번만 묻는다 ──────────────────────────────────────── */
 async function submit(){
+  if (request) return;
+  const controller = new AbortController();
+  request = controller;
+  submitFailed = false;
+  draw();
   const sb = document.getElementById("submit");
   sb.disabled = true; sb.textContent = "계산하고 있어요…";
-  done = true;
   try {
     const r = await fetch("/api/predict", {
       method:"POST", headers:{"Content-Type":"application/json"},
-      body: JSON.stringify(payload())});
+      body: JSON.stringify(payload()), signal: controller.signal});
     const d = await r.json();
+    if (request !== controller) return;
     if (r.status === 422) { stopped = {head:"결과를 보여드릴 수 없어요.", body:[esc(d.reason||"")]}; draw(); return; }
-    if (!r.ok) throw new Error(d.error || ("서버가 " + r.status + " 를 돌려줬어요"));
+    if (!r.ok || !Number.isFinite(d.probability)) throw new Error();
     result(d.probability);
-  } catch (e) {
-    done = false;
-    logEl.insertAdjacentHTML("beforeend",
-      say("지금은 결과를 계산할 수 없어요.", [esc(e.message), "잠시 뒤에 다시 눌러주세요."]));
+  } catch {
+    if (request !== controller) return;
+    submitFailed = true;
     draw();
+  } finally {
+    if (request === controller) request = null;
   }
 }
 
 function result(p){
-  const pct = p * 100;
+  const pct = (p * 100).toFixed(1);
   const b = band(A.age), [pos, n] = BASE[b][A.sex];
   const cell = pos / n * 100;
   askEl.innerHTML = `<div class="turn"><div class="out">
-    <p class="pct">${pct.toFixed(1)}<i>%</i></p>
-    <p class="said">지금 혈액검사를 받으면 기준에 해당할 추정 가능성이
-       <strong>100명 중 ${(pct/10).toFixed(0) === "0" ? pct.toFixed(1) : pct.toFixed(0)}명</strong>이에요.</p>
+    <p class="pct">${pct}<i>%</i></p>
+    <p class="said">같은 답을 한 100명이 혈액검사를 받으면 <strong>약 ${pct}명</strong>이
+       검사 기준에 해당할 것으로 추정해요.</p>
     <hr class="hr">
-    <p class="base">2022–2023년 조사에서 같은 <b>${bandName(b)} ${A.sex==="남"?"남성":"여성"}
-       ${n.toLocaleString()}명</b>은 100명 중 <b>${cell.toFixed(1)}명</b>이었어요.</p>
+    <p class="base">2022–2023년 모델 개발 표본의 <b>${bandName(b)} ${A.sex==="남"?"남성":"여성"}
+       ${n.toLocaleString()}명</b> 중에서는 100명당 <b>${cell.toFixed(1)}명</b>이 검사 기준에 해당했어요.</p>
     <hr class="hr">
     <p class="fine"><strong>이 숫자는 진단이 아니에요.</strong> 검사를 받으면 공복혈당이
        110mg/dL 이상이거나 당화혈색소가 6.1% 이상으로 나올 가능성을 추정한 거예요.
