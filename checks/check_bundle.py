@@ -44,8 +44,10 @@ def 올라갈파일():
     (CLI 의 `Found N files in the specified directory` 와 수가 맞는지로 확인했다.)
     """
     import subprocess, tempfile, shutil
+    # `.git` 은 worktree 에서는 폴더가 아니라 **파일**이다. 빈 `.git` 파일을 임시
+    # 폴더에 흉내 내면 그 안의 `git init` 이 128 로 죽는다.
     files = [str(f.relative_to(ROOT)) for f in ROOT.rglob("*")
-             if f.is_file() and not str(f.relative_to(ROOT)).startswith(".git/")]
+             if f.is_file() and f.relative_to(ROOT).parts[0] != ".git"]
     d = pathlib.Path(tempfile.mkdtemp())
     try:
         for rel in files:
