@@ -22,8 +22,15 @@ YEARS = (22, 23)                      # 2024년은 마지막 평가에서만 읽
 DEV_YEARS = {2022, 2023}              # 개발에 쓸 수 있는 연도. YEARS 와 따로 적는다
 
 # YEARS 를 고쳐도 이 줄에서 막힌다. 기대값을 YEARS 에서 만들면 함께 바뀌어 검산이 안 된다.
-assert {2000 + y for y in YEARS} <= DEV_YEARS, (
-    f"개발 중에는 {sorted(DEV_YEARS)} 만 읽는다 — YEARS={YEARS} 는 안 된다")
+#
+# **assert 를 쓰지 않는다.** `python -O` 는 assert 를 통째로 지운다. 그러면 이
+# 프로젝트에서 제일 센 규칙(2024년은 마지막 평가에서만 읽는다)이 **플래그 하나로
+# 사라진다.** 그리고 -O 는 실제로 쓰고 있다 — 모델 로드 검산을 -O 로도 돌린다.
+# 지켜야 하는 것은 assert 가 아니라 raise 로 막는다.
+if not {2000 + y for y in YEARS} <= DEV_YEARS:
+    raise RuntimeError(
+        f"개발 중에는 {sorted(DEV_YEARS)} 만 읽는다 — YEARS={YEARS} 는 안 된다. "
+        "2024년은 docs/test_set_policy.md 에 따라 최종 평가에서만 읽는다")
 
 # 분석 대상을 가르는 조건 — eda/01_attrition.ipynb 의 흐름과 같다
 OK_DX = [0, 1, 8]                     # 아니오 / 예 / 비해당
@@ -56,7 +63,9 @@ def load():
     d = pd.concat(frames, ignore_index=True)
 
     years = set(d.year.unique())
-    assert years <= DEV_YEARS, f"읽은 연도가 {sorted(years)} 다 — {sorted(DEV_YEARS)} 안에 있어야 한다"
+    if not years <= DEV_YEARS:            # assert 금지 — 위와 같은 이유로 -O 에서 사라진다
+        raise RuntimeError(
+            f"읽은 연도가 {sorted(years)} 다 — {sorted(DEV_YEARS)} 안에 있어야 한다")
     return d
 
 

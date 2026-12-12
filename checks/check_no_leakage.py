@@ -53,6 +53,33 @@ def main():
     def ok(name, passed, detail=""):
         checks.append((name, bool(passed), detail))
 
+    # ── 2024년을 막는 장치가 `python -O` 에서도 살아 있나 ────────────────
+    #
+    # 이것이 왜 검산에 있어야 하나. 전에는 `assert` 로 막았는데, `-O` 는 assert
+    # 를 통째로 지운다. 그래서 **이 프로젝트에서 제일 센 규칙이 플래그 하나로
+    # 사라졌다.** 그리고 -O 는 실제로 쓴다 — 모델 로드 검산을 -O 로도 돌린다.
+    #
+    # 세는 법: 별도 프로세스에서 YEARS 에 24 를 넣은 사본을 import 해보고,
+    # 두 실행 모두 막는지 본다. 코드를 읽어서 "assert 가 없다" 를 확인하는
+    # 것으로는 부족하다 — 나중에 다른 곳에 assert 로 다시 들어올 수 있다.
+    import subprocess, tempfile, shutil, pathlib
+    with tempfile.TemporaryDirectory() as 임시:
+        사본 = pathlib.Path(임시) / "prep"
+        shutil.copytree(ROOT / "prep", 사본)
+        d = 사본 / "data.py"
+        원 = d.read_text()
+        assert "YEARS = (22, 23)" in 원, "YEARS 줄을 못 찾았다 — 이 검산이 헛돈다"
+        d.write_text(원.replace("YEARS = (22, 23)", "YEARS = (22, 23, 24)"))
+        for 깃발, 이름 in ([], "일반 실행"), (["-O"], "python -O"):
+            r = subprocess.run([sys.executable, *깃발, "-c", "import data"],
+                               cwd=사본, capture_output=True, text=True)
+            ok(f"YEARS 에 2024 를 넣으면 막는다 ({이름})", r.returncode != 0,
+               "통과시켰다" if r.returncode == 0 else r.stderr.strip().splitlines()[-1][:60])
+        남은assert = [f"{f.name}:{i}" for f in 사본.glob("*.py")
+                     for i, l in enumerate(f.read_text().splitlines(), 1)
+                     if l.strip().startswith("assert") and ("YEAR" in l or "연도" in l)]
+        ok("연도 검사에 assert 가 남아 있지 않다", not 남은assert, str(남은assert))
+
     # --- 1차 방어: 허용 목록 ---
     ok("허용 목록과 금지 목록이 겹치지 않는다",
        not (set(F.ALLOW) & set(F.DENY)),
