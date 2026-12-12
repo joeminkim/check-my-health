@@ -263,6 +263,8 @@ const applies = q => !q.when || q.when(A);
 const nextQ = () => Q.find(q => A[q.id] === undefined && applies(q));
 const answered = () => Q.filter(q => A[q.id] !== undefined && applies(q));
 
+const SID = (crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2)).slice(0, 12);
+
 const logEl = document.getElementById("log");
 const askEl = document.getElementById("ask");
 const segEl = document.getElementById("segs");
@@ -308,7 +310,7 @@ function shown(q){                      // 사용자가 고른 보기의 글자
 function draw(){
   let h = say("안녕하세요. 혈액검사를 받으면 혈당이 기준을 넘을 가능성이 얼마나 되는지 알려드려요.",
     "진단이 아니에요. 검사를 대신하지도 않아요. <strong>검사를 받아볼 만한지 가늠해 보는 용도예요.</strong>",
-    "질문은 열 개에서 열다섯 개쯤이고 2분이면 끝나요. <strong>적으신 답은 서버에 저장하지 않아요</strong> — 몇 분이 들어왔는지만 세고 있어요.");
+    "질문은 열 개에서 열다섯 개쯤이고 2분이면 끝나요.");
 
   for (const q of answered()){
     h += qSay(q);
@@ -405,7 +407,7 @@ function bind(){
    칸을 빼면 서버가 400 을 낸다 — 파이썬은 ⑧이 "없다" 일 때만 건너뛴다.
    조사에서 흡연 경험이 모름인 87명은 전원 ⑨도 모름이었으므로 모름을 보낸다. */
 function payload(){
-  const p = {...A};
+  const p = {...A, sid: SID};
   if (A.smoked_ever === "모른다") p.smoking_now = "모른다";
   return p;
 }
