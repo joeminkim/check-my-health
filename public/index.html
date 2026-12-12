@@ -1,33 +1,449 @@
 <!DOCTYPE html>
 <html lang="ko">
+<head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>당뇨 위험 예측 — 준비 중</title>
-<!--
-  **일부러 빈 페이지다.** 설문 화면을 반나절 만들기 전에, 플랫폼에서 막힐 수
-  있는 것들을 먼저 가려낸다 — 진입점 인식, `/` 가 이 파일을 내주는지,
-  파이썬 3.12, 빌드 검산 실패 때의 동작, 번들에 무엇이 들어갔는지.
-
-  화면을 먼저 붙이면 문제가 생겼을 때 원인이 화면인지 플랫폼인지 알 수 없다.
-  (D-060)
--->
+<title>검사를 받아볼 만한지 — 당뇨 위험 가늠</title>
+<meta name="description" content="국민건강영양조사 자료로 만든 모델로, 혈액검사에서 혈당이 기준을 넘을 가능성을 가늠합니다. 진단이 아닙니다.">
 <style>
-  body { font: 16px/1.7 -apple-system, "Apple SD Gothic Neo", sans-serif;
-         max-width: 34rem; margin: 4rem auto; padding: 0 1.25rem; color: #222; }
-  code { background: #f4f4f5; padding: .1em .35em; border-radius: 3px; }
-  .muted { color: #666; font-size: .9rem; }
-</style>
+:root{
+  --paper:#F3F0E9; --card:#FBFAF6; --ink:#17160F; --ink2:#5A5543;
+  --rule:#D9D3C3; --accent:#2C5E5A; --chip:#E7E2D2;
+  --sans:"Apple SD Gothic Neo",Pretendard,"Malgun Gothic","맑은 고딕","Noto Sans KR",sans-serif;
+  --num:ui-serif,Georgia,"Times New Roman",serif;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--paper);color:var(--ink);font-family:var(--sans)}
+body{font-size:16.5px;line-height:1.72;-webkit-text-size-adjust:100%}
+.wrap{max-width:38rem;margin:0 auto;padding:0 1.25rem 5rem}
 
-<h1>당뇨 위험 예측</h1>
-<p>설문 화면은 준비 중입니다. 지금은 예측 API만 올라가 있습니다.</p>
-<ul>
-  <li><a href="/api/healthz"><code>/api/healthz</code></a> — 모델 준비 상태</li>
-  <li><code>POST /api/predict</code> — 예측</li>
-</ul>
-<p class="muted">
-  이 모델은 <strong>진단이 아닙니다.</strong> 혈액검사를 받으면 어떤 결과가 나올지에 대한
-  추정 확률을 보여주는 것이고, 검사가 필요한지는 의료진과 상의하세요.
-</p>
-<p class="muted">
-  입력은 저장하지 않고 로그에 남기지 않습니다. 서버 로그에는 응답 시간과 상태 코드만 남습니다.
-</p>
+/* ── 머리: 구간 표시 ─────────────────────────────────────────── */
+header{position:sticky;top:0;z-index:5;background:var(--paper);
+  padding:1.1rem 0 .85rem;border-bottom:1px solid var(--rule)}
+.brand{font-size:.72rem;letter-spacing:.22em;text-transform:uppercase;
+  color:var(--ink2);margin:0 0 .7rem}
+.segs{display:flex;gap:.5rem;list-style:none;margin:0;padding:0}
+.segs li{flex:1;font-size:.73rem;letter-spacing:.04em;color:var(--ink2)}
+.segs b{display:block;height:3px;background:var(--rule);margin-bottom:.4rem;border-radius:2px}
+.segs li.on{color:var(--ink)}
+.segs li.on b,.segs li.done b{background:var(--accent)}
+.segs li.done{color:var(--ink2)}
+
+/* ── 대화 기록 ───────────────────────────────────────────────── */
+.log{padding:1.6rem 0 0}
+.turn{display:flex;flex-direction:column;align-items:flex-start;gap:.4rem;
+  margin:0 0 1.1rem}
+.says{max-width:88%;background:var(--card);border:1px solid var(--rule);
+  border-radius:1.15rem 1.15rem 1.15rem .3rem;padding:.65rem 1rem}
+.says>:first-child{margin-top:0} .says>:last-child{margin-bottom:0}
+.says strong{font-weight:650}
+.lead{color:var(--ink2);font-size:.93rem}
+.note{color:var(--ink2);font-size:.9rem;margin:0;padding-left:1.1rem}
+.note li{margin:.15rem 0}
+.turn.mine{align-items:flex-end;margin-bottom:1.3rem}
+.mine button{background:var(--accent);color:#FBFAF6;border:0;cursor:pointer;
+  font:inherit;font-size:.96rem;padding:.6rem 1.05rem;
+  border-radius:1.15rem 1.15rem .3rem 1.15rem}
+.mine button:hover{background:#24504c}
+.mine button:hover::after{content:" 고치기";font-size:.84rem;opacity:.75}
+.dots{display:inline-flex;gap:.3rem;padding:.2rem 0}
+.dots i{width:.42rem;height:.42rem;border-radius:50%;background:var(--ink2);
+  animation:blink 1.15s infinite}
+.dots i:nth-child(2){animation-delay:.18s} .dots i:nth-child(3){animation-delay:.36s}
+@keyframes blink{0%,60%,100%{opacity:.25}30%{opacity:.9}}
+
+/* ── 답하는 곳 ───────────────────────────────────────────────── */
+.ask{margin:0 0 1rem}
+.opts{display:flex;flex-wrap:wrap;gap:.5rem;justify-content:flex-end}
+.opts button,.go{font:inherit;cursor:pointer;background:var(--card);color:var(--ink);
+  border:1px solid var(--rule);border-radius:.25rem;padding:.55rem 1rem;
+  transition:border-color .12s,background .12s}
+.opts button:hover,.go:hover{border-color:var(--accent);background:#fff}
+.opts button:focus-visible,.go:focus-visible,.num input:focus-visible{
+  outline:2px solid var(--accent);outline-offset:2px}
+.num{display:flex;gap:.5rem;justify-content:flex-end;align-items:center}
+.num input{font:inherit;font-family:var(--num);font-size:1.25rem;width:6.5rem;
+  text-align:right;padding:.4rem .6rem;background:var(--card);
+  border:1px solid var(--rule);border-radius:.25rem;color:var(--ink)}
+.num span{color:var(--ink2)}
+.go{background:var(--accent);color:#FBFAF6;border-color:var(--accent)}
+.go:hover{background:#24504c;color:#fff}
+.err{color:#8A2B18;font-size:.9rem;text-align:right;margin:.45rem 0 0}
+
+/* ── 적은 것 확인 ────────────────────────────────────────────── */
+.review{background:var(--card);border:1px solid var(--rule);border-radius:.3rem;
+  padding:1.1rem 1.2rem;margin:0 0 1rem}
+.review h2{font-size:.95rem;margin:0 0 .8rem;letter-spacing:.02em}
+.review dl{display:grid;grid-template-columns:1fr auto;gap:.35rem .8rem;margin:0}
+.review dt{color:var(--ink2);font-size:.92rem}
+.review dd{margin:0;text-align:right}
+.review dd button{background:none;border:0;font:inherit;color:var(--ink);
+  cursor:pointer;padding:0;border-bottom:1px dashed var(--ink2)}
+.review .go{margin-top:1.1rem;width:100%}
+
+/* ── 결과 ────────────────────────────────────────────────────── */
+.out{background:var(--card);border:1px solid var(--rule);border-radius:.3rem;
+  padding:1.5rem 1.4rem}
+.pct{font-family:var(--num);font-size:4.2rem;line-height:1;letter-spacing:-.02em;
+  font-variant-numeric:tabular-nums;margin:0}
+.pct i{font-size:.4em;font-style:normal;color:var(--ink2);margin-left:.1em}
+.out .said{margin:.7rem 0 0}
+.hr{border:0;border-top:1px solid var(--rule);margin:1.2rem 0}
+.base{margin:0;color:var(--ink2);font-size:.95rem}
+.base b{color:var(--ink);font-weight:600}
+.fine{font-size:.88rem;color:var(--ink2);margin:0}
+.fine a{color:var(--accent)}
+footer{border-top:1px solid var(--rule);margin-top:3rem;padding-top:1rem;
+  font-size:.82rem;color:var(--ink2)}
+@media (prefers-reduced-motion:no-preference){
+  /* #ask 안에 있는 것만 **새 말**이다. 기록(#log)은 다시 그려도 움직이지 않는다 —
+     상태에서 전부 다시 그리는 설계라서, 애니메이션을 .turn 전체에 걸면 답할 때마다
+     지나간 대화가 같이 다시 떠오른다. */
+  #ask .says,#ask .opts,#ask .num,#ask .review,#ask .out{
+    animation:in .26s ease-out both;animation-delay:var(--d,0ms)}
+  @keyframes in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <p class="brand">검사를 받아볼 만한지</p>
+  <ul class="segs" id="segs"></ul>
+</header>
+<main class="log" id="log" aria-live="polite"></main>
+<div id="ask" class="ask"></div>
+<footer>
+  국민건강영양조사 9기(2022–2023) 자료로 만들었습니다. 진단이 아니고, 검사를 대신하지도 않습니다.
+</footer>
+</div>
+
+<script>
+"use strict";
+/* ─────────────────────────────────────────────────────────────────────
+   적용 범위. prep/model.py · prep/app_input.py 와 같아야 한다.
+   두 곳에 있는 이유 — 여기서 막으면 대화가 그 자리에서 멈추고,
+   서버에서 또 막는 것은 최종 관문이다. 값이 벌어지면
+   checks/check_gate_sync.py 가 막는다.
+   ───────────────────────────────────────────────────────────────── */
+const MIN_AGE = 19, AGE_MAX = 120;
+const BMI_LO = 12.4, BMI_HI = 48.0;
+const HT = [50, 250], WT = [10, 400];
+
+/* 2022–2023년 학습 표본 9,124명. **비율이 아니라 사람 수를 적는다** —
+   적어 둔 퍼센트가 센 것과 어긋나는 일을 막는다. */
+const BASE = {
+  "19-29": {남:[14,532],  여:[8,625]},
+  "30-39": {남:[38,557],  여:[23,675]},
+  "40-49": {남:[79,684],  여:[64,992]},
+  "50-59": {남:[165,654], 여:[127,1025]},
+  "60-69": {남:[180,774], 여:[176,1098]},
+  "70+":   {남:[159,679], 여:[177,829]},
+};
+const band = a => a<30?"19-29":a<40?"30-39":a<50?"40-49":a<60?"50-59":a<70?"60-69":"70+";
+const bandName = b => b==="70+" ? "만 70세 이상" : "만 "+b.replace("-","–")+"세";
+
+const SEGS = ["기본","몸","병력","생활"];
+
+/* ── 질문. 순서는 docs/app_script.md ─────────────────────────────── */
+const Q = [
+ {id:"age", seg:0, kind:"num", unit:"세", int:true, lo:1, hi:AGE_MAX,
+  lead:"먼저 두 가지만 확인할게요. 이 앱을 쓸 수 있는 분인지 보려고요.",
+  ask:"만 나이가 어떻게 되세요?", label:"만 나이", suffix:"세"},
+
+ {id:"dm_dx", seg:0, ask:"의사에게 당뇨병 진단을 받으신 적 있어요?",
+  note:["인슐린 주사나 당뇨약을 쓰고 계시면 <strong>있다</strong>로 봐주세요."],
+  label:"당뇨 진단",
+  opts:[["없다","없다"],["있다","있다"],["잘 모르겠다","모른다"]]},
+
+ {id:"sex", seg:0, ask:"성별이 어떻게 되세요?", label:"성별",
+  opts:[["남성","남"],["여성","여"]]},
+
+ {id:"pregnant", seg:0, when:a=>a.sex==="여", ask:"지금 임신 중이신가요?",
+  label:"임신", opts:[["아니다","아니오"],["그렇다","예"],["잘 모르겠다","모른다"]]},
+
+ {id:"height_cm", seg:1, kind:"num", unit:"cm", lo:HT[0], hi:HT[1],
+  lead:"키와 몸무게로 체질량지수를 계산해요.",
+  ask:"키가 몇 cm 세요?", label:"키", suffix:"cm"},
+
+ {id:"weight_kg", seg:1, kind:"num", unit:"kg", lo:WT[0], hi:WT[1],
+  ask:"몸무게는 몇 kg 세요?", label:"몸무게", suffix:"kg",
+  note:["가장 최근에 재신 값으로 적어주세요."]},
+
+ {id:"dm_family", seg:2, ask:"부모님이나 형제자매 중에 당뇨병이 있는 분 계세요?",
+  note:["친부모와 친형제자매만요. 조부모나 배우자는 빼고 생각해 주세요.",
+        "형제자매가 없으시면 부모님만 보고 답해 주세요."],
+  label:"가족력", opts:[["있다","있다"],["없다","없다"],["잘 모르겠다","모른다"]]},
+
+ {id:"htn_dx", seg:2, ask:"의사에게 고혈압 진단을 받은 적 있어요?",
+  label:"고혈압 진단", opts:[["있다","있다"],["없다","없다"]]},
+
+ {id:"htn_med", seg:2, when:a=>a.htn_dx==="있다",
+  ask:"혈압 조절을 위해 지금 약을 드시나요?", label:"혈압약",
+  note:["매일이 아니어도, 한 달에 며칠만 드셔도 <strong>먹는다</strong>예요."],
+  opts:[["먹는다","복용"],["안 먹는다","안함"]]},
+
+ {id:"dyslip_dx", seg:2, ask:"의사에게 고지혈증(이상지질혈증) 진단을 받은 적 있어요?",
+  label:"고지혈증 진단", opts:[["있다","있다"],["없다","없다"]]},
+
+ {id:"dyslip_med", seg:2, when:a=>a.dyslip_dx==="있다",
+  ask:"콜레스테롤을 낮추려고 지금 약을 드시나요?", label:"콜레스테롤약",
+  note:["매일이 아니어도, 한 달에 며칠만 드셔도 <strong>먹는다</strong>예요."],
+  opts:[["먹는다","복용"],["안 먹는다","안함"]]},
+
+ {id:"smoked_ever", seg:3, ask:"지금까지 살면서 일반담배(궐련)를 피운 적 있어요?",
+  note:["전자담배는 빼고 생각해 주세요."], label:"흡연 경험",
+  opts:[["있다","있다"],["없다","없다"],["잘 모르겠다","모른다"]]},
+
+ {id:"smoking_now", seg:3, when:a=>a.smoked_ever==="있다",
+  ask:"지금은 일반담배(궐련)를 피우세요?", label:"현재 흡연",
+  opts:[["매일 피운다","매일"],["가끔 피운다","가끔"],
+        ["전에는 피웠지만 지금은 안 피운다","과거"],["잘 모르겠다","모른다"]]},
+
+ {id:"drink_freq", seg:3, ask:"최근 1년 동안 술을 얼마나 자주 드셨어요?",
+  label:"음주 빈도",
+  opts:[["한 번도 안 마셨다","전혀"],["한 달에 한 번보다 드물게","월1회미만"],
+        ["한 달에 한 번쯤","월1회"],["한 달에 2~4번","월2-4회"],
+        ["일주일에 2~3번","주2-3회"],["일주일에 4번 이상","주4회이상"],
+        ["잘 모르겠다","모른다"]]},
+
+ {id:"binge_freq", seg:3, when:a=>a.drink_freq!=="전혀",
+  ask:"최근 1년 동안, 한 번의 술자리에서 이만큼 마신 일이 얼마나 자주 있었어요?",
+  note:["소주나 양주를 <strong>각각의 술잔으로 7잔 이상</strong> — 소주는 1병쯤이에요.",
+        "또는 <strong>맥주 5캔 이상</strong> — 355mL 캔으로요."],
+  label:"한 번에 많이",
+  opts:[["전혀 없다","전혀없음"],["한 달에 한 번보다 드물게","월1회미만"],
+        ["한 달에 한 번쯤","월1회"],["일주일에 한 번쯤","주1회"],
+        ["거의 매일","거의매일"],["잘 모르겠다","모른다"]]},
+];
+
+/* ── 적용 대상 판정. prep/app_input.py 의 check_eligible 과 짝이다 ──── */
+function gate(A){
+  if (A.age !== undefined && A.age < MIN_AGE) return {
+    head:"이 결과는 성인을 대상으로 만든 예측이에요.",
+    fix:["age"],
+    body:["열아홉 살 미만은 보여드릴 수 없어요.",
+          "그 나이대 당뇨는 원인이 달라서, 어른 자료로 배운 이 모델이 답할 수 있는 게 아니에요. 걱정되는 증상이 있으면 소아과에서 보는 게 맞아요."]};
+
+  if (A.dm_dx === "있다") return {
+    head:"이미 진단을 받으셨다면 이 앱은 쓸 일이 없어요.",
+    body:["이건 ‘검사를 받아볼 만한가’를 가늠하는 도구예요. 진단을 받으신 분은 이미 그 단계를 지나셨고, 모델을 만들 때도 제외했어요.",
+          "관리 중인 본인 수치가 이 추정보다 정확해요. 치료 중이시면 담당 선생님 안내를 따르시는 게 맞아요."],
+    fix:["dm_dx"]};
+  if (A.dm_dx === "모른다") return {
+    head:"진단을 받으셨는지 확실하지 않으면 결과를 보여드릴 수 없어요.",
+    fix:["dm_dx"],
+    body:["모델을 만들 때도 진단 여부가 불분명한 분은 제외했어요. 건강검진 결과지나 진료 기록을 확인하신 뒤에 다시 와주세요."]};
+
+  if (A.sex === "여" && A.pregnant !== undefined && A.pregnant !== "아니오") return {
+    head:"임신 중에는 혈당을 판정하는 기준 자체가 달라요.",
+    fix:["pregnant"],
+    body:["임신성 당뇨는 다른 기준으로 보기 때문에, 이 숫자를 보여드리면 다른 자로 잰 값이 돼요. 모델을 만들 때도 임신 중인 분은 제외했어요.",
+          "임신 중 혈당은 보통 <strong>24~28주에 산부인과에서</strong> 따로 검사해요. 대한당뇨병학회 자료에서 2023년 임신부의 12.4%가 임신성 당뇨로 집계됐어요 — 드문 일이 아니고, 그래서 따로 검사해요."]};
+
+  if (A.height_cm && A.weight_kg){
+    const bmi = A.weight_kg / Math.pow(A.height_cm/100, 2);
+    if (bmi < BMI_LO || bmi > BMI_HI) return {
+      head:"이 키와 몸무게로는 결과를 보여드릴 수 없어요.",
+      fix:["height_cm","weight_kg"],      // 어느 쪽이 오타인지 앱은 알 수 없다
+      body:["계산된 체질량지수가 <strong>"+bmi.toFixed(1)+"</strong> 인데, 이 앱이 결과를 내는 범위는 "+BMI_LO.toFixed(1)+"~"+BMI_HI.toFixed(1)+" 이에요.",
+            "이 범위는 건강 기준이 아니에요. 검사가 필요한지는 진료 지침을 따라야 해요 — 2025 대한당뇨병학회 진료지침."]};
+  }
+  return null;
+}
+
+/* ── 상태 ──────────────────────────────────────────────────────── */
+let waiting = false; // 다음 말을 준비하는 중 — 점 세 개를 보여준다
+const A = {};        // 답. 열쇠는 질문 id
+const asked = [];    // 물은 순서. 되돌리기와 확인 화면이 쓴다
+let stopped = null;  // 막힌 이유
+let done = false;    // 확인 화면을 지났나
+
+const byId = id => Q.find(q => q.id === id);
+const applies = q => !q.when || q.when(A);
+const nextQ = () => Q.find(q => A[q.id] === undefined && applies(q));
+const answered = () => asked.filter(id => A[id] !== undefined && applies(byId(id)));
+
+const logEl = document.getElementById("log");
+const askEl = document.getElementById("ask");
+const segEl = document.getElementById("segs");
+const esc = s => String(s).replace(/[<>&]/g, c => ({"<":"&lt;",">":"&gt;","&":"&amp;"}[c]));
+
+function drawSegs(){
+  const cur = stopped ? -1 : (nextQ() ? nextQ().seg : SEGS.length-1);
+  segEl.innerHTML = SEGS.map((s,i) =>
+    `<li class="${i===cur?"on":i<cur?"done":""}"><b></b>${s}</li>`).join("");
+}
+
+/* 긴 문단 하나가 아니라 **말풍선 여러 개**로 내놓는다. 한 덩어리로 묶으면
+   읽는 사람에게는 문서가 되고, 대화로 읽히지 않는다. */
+function say(...texts){
+  const t = texts.flat().filter(Boolean);
+  return `<div class="turn">` + t.map((x, i) =>
+    `<div class="says" style="--d:${i * 110}ms">${x}</div>`).join("") + `</div>`;
+}
+
+function qSay(q){                       // 이끄는 말 · 질문 · 덧붙임 = 말풍선 최대 3개
+  return say(q.lead && `<span class="lead">${q.lead}</span>`, q.ask,
+    q.note && q.note.length
+      ? `<ul class="note">${q.note.map(n => `<li>${n}</li>`).join("")}</ul>` : null);
+}
+
+function mine(id, text){
+  return `<div class="turn mine"><button type="button" data-edit="${id}"
+    aria-label="${esc(text)} — 고치기">${esc(text)}</button></div>`;
+}
+
+function typing(){
+  return `<div class="turn"><div class="says"><span class="dots" role="status"
+    aria-label="답을 준비하고 있어요"><i></i><i></i><i></i></span></div></div>`;
+}
+
+function shown(q){                      // 사용자가 고른 보기의 글자
+  if (q.kind === "num") return A[q.id] + (q.suffix||"");
+  const hit = q.opts.find(o => o[1] === A[q.id]);
+  return hit ? hit[0] : A[q.id];
+}
+
+/* ── 그리기. 상태에서 전부 다시 그린다 — 쌓지 않아서 어긋날 수 없다 ── */
+function draw(){
+  let h = say("안녕하세요. 혈액검사를 받으면 혈당이 기준을 넘을 가능성이 얼마나 되는지 알려드려요.",
+    "진단이 아니에요. 검사를 대신하지도 않아요. <strong>검사를 받아볼 만한지 가늠해 보는 용도예요.</strong>",
+    "질문은 열 개에서 열다섯 개쯤이고 2분이면 끝나요. 적으신 내용은 저장하지 않고, 기록에도 남기지 않아요.");
+
+  for (const id of answered()){
+    h += qSay(byId(id));
+    h += mine(id, shown(byId(id)));
+  }
+  logEl.innerHTML = h;
+  drawSegs();
+  askEl.innerHTML = waiting ? typing() : (stopped ? stopArea() : (done ? "" : askArea()));
+  bind();
+  const f = askEl.querySelector("input"); if (f) f.focus();
+  window.scrollTo({top:document.body.scrollHeight, behavior:"smooth"});
+}
+
+function stopArea(){
+  // 고칠 칸을 **이름으로** 내놓는다. "잘못 입력했어요" 한 개로는 체질량지수 관문에서
+  // 키와 몸무게 중 어느 쪽을 되돌릴지 앱이 고르게 되는데, 그건 앱이 알 수 없다.
+  const fix = (stopped.fix || []).map(id =>
+    `<button type="button" data-edit="${id}">${byId(id).label} 고치기</button>`).join("");
+  return say(`<strong>${stopped.head}</strong>`, stopped.body)
+    + (fix ? `<div class="opts" style="--d:${(stopped.body.length + 1) * 110}ms">${fix}</div>` : "");
+}
+
+function askArea(){
+  const q = nextQ();
+  if (!q) return reviewArea();
+  let h = qSay(q);
+  if (q.kind === "num")
+    h += `<div class="num"><input id="v" type="text" inputmode="numeric"
+             autocomplete="off" aria-label="${esc(q.ask)}">
+           <span>${q.unit}</span><button type="button" class="go" id="ok">다음</button></div>
+           <p class="err" id="err" role="alert"></p>`;
+  else
+    h += `<div class="opts">` + q.opts.map(([t,v],i) =>
+           `<button type="button" data-pick="${esc(v)}">${t}</button>`).join("") + `</div>`;
+  return h;
+}
+
+function reviewArea(){
+  const rows = answered().map(id => {
+    const q = byId(id);
+    return `<dt>${q.label}</dt><dd><button type="button" data-edit="${id}">${esc(shown(q))}</button></dd>`;
+  }).join("");
+  return `<div class="review"><h2>적으신 내용을 확인해 주세요</h2>
+    <dl>${rows}</dl>
+    <button type="button" class="go" id="submit">이대로 결과 보기</button></div>`;
+}
+
+/* ── 답 받기 ───────────────────────────────────────────────────── */
+function put(id, value){
+  if (A[id] === undefined) asked.push(id);
+  A[id] = value;
+  for (const q of Q)                    // 앞 답이 바뀌어 안 묻게 된 칸은 버린다
+    if (A[q.id] !== undefined && !applies(q)) { delete A[q.id]; }
+  stopped = gate(A);
+  // 답한 직후에 다음 질문이 **곧바로** 뜨면 폼처럼 읽힌다. 짧게 뜸을 둔다.
+  waiting = true; draw();
+  setTimeout(() => { waiting = false; draw(); }, 420);
+}
+
+function num(){
+  const q = nextQ(), raw = document.getElementById("v").value.trim();
+  const bad = m => { document.getElementById("err").textContent = m; };
+  if (!/^\d+(\.\d+)?$/.test(raw)) return bad("숫자로 적어주세요.");
+  const v = parseFloat(raw);
+  if (q.int && !Number.isInteger(v)) return bad("만 나이는 정수로 적어주세요.");
+  if (v < q.lo || v > q.hi) return bad(`${q.lo}~${q.hi}${q.unit} 사이로 적어주세요.`);
+  put(q.id, v);
+}
+
+function bind(){
+  askEl.querySelectorAll("[data-pick]").forEach(b =>
+    b.onclick = () => put(nextQ().id, b.dataset.pick));
+  const ok = document.getElementById("ok");
+  if (ok){
+    ok.onclick = num;
+    document.getElementById("v").onkeydown = e => { if (e.key === "Enter") num(); };
+  }
+  const sb = document.getElementById("submit"); if (sb) sb.onclick = submit;
+  document.querySelectorAll("[data-edit]").forEach(b =>
+    b.onclick = () => { delete A[b.dataset.edit]; stopped = gate(A); done = false; draw(); });
+}
+
+/* 묻지 않은 칸에도 값을 넣어야 하는 경우. ⑧이 "잘 모르겠다" 면 ⑨를 묻지 않지만
+   칸을 빼면 서버가 400 을 낸다 — 파이썬은 ⑧이 "없다" 일 때만 건너뛴다.
+   조사에서 흡연 경험이 모름인 87명은 전원 ⑨도 모름이었으므로 모름을 보낸다. */
+function payload(){
+  const p = {...A};
+  if (A.smoked_ever === "모른다") p.smoking_now = "모른다";
+  return p;
+}
+
+/* ── 서버에 한 번만 묻는다 ──────────────────────────────────────── */
+async function submit(){
+  const sb = document.getElementById("submit");
+  sb.disabled = true; sb.textContent = "계산하고 있어요…";
+  done = true;
+  try {
+    const r = await fetch("/api/predict", {
+      method:"POST", headers:{"Content-Type":"application/json"},
+      body: JSON.stringify(payload())});
+    const d = await r.json();
+    if (r.status === 422) { stopped = {head:"결과를 보여드릴 수 없어요.", body:[esc(d.reason||"")]}; draw(); return; }
+    if (!r.ok) throw new Error(d.error || ("서버가 " + r.status + " 를 돌려줬어요"));
+    result(d.probability);
+  } catch (e) {
+    done = false;
+    logEl.insertAdjacentHTML("beforeend",
+      say("지금은 결과를 계산할 수 없어요.", [esc(e.message), "잠시 뒤에 다시 눌러주세요."]));
+    draw();
+  }
+}
+
+function result(p){
+  const pct = p * 100;
+  const b = band(A.age), [pos, n] = BASE[b][A.sex];
+  const cell = pos / n * 100;
+  askEl.innerHTML = `<div class="turn"><div class="out">
+    <p class="pct">${pct.toFixed(1)}<i>%</i></p>
+    <p class="said">지금 혈액검사를 받으면 기준에 해당할 추정 가능성이
+       <strong>100명 중 ${(pct/10).toFixed(0) === "0" ? pct.toFixed(1) : pct.toFixed(0)}명</strong>이에요.</p>
+    <hr class="hr">
+    <p class="base">2022–2023년 조사에서 같은 <b>${bandName(b)} ${A.sex==="남"?"남성":"여성"}
+       ${n.toLocaleString()}명</b>은 100명 중 <b>${cell.toFixed(1)}명</b>이었어요.</p>
+    <hr class="hr">
+    <p class="fine"><strong>이 숫자는 진단이 아니에요.</strong> 검사를 받으면 공복혈당이
+       110mg/dL 이상이거나 당화혈색소가 6.1% 이상으로 나올 가능성을 추정한 거예요.
+       검사가 필요한지는 진료 지침을 따라요 —
+       <a href="https://www.diabetes.or.kr/bbs/?code=guide" target="_blank" rel="noopener">2025 대한당뇨병학회 진료지침</a>.</p>
+  </div></div>`;
+  drawSegs();
+  window.scrollTo({top:document.body.scrollHeight, behavior:"smooth"});
+}
+
+draw();
+</script>
+</body>
+</html>

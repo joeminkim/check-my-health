@@ -1,0 +1,170 @@
+"""화면(public/index.html)이 파이썬 쪽 규칙과 어긋나지 않는지 본다.
+
+화면은 **같은 규칙을 두 번 적는다.** 적용 범위와 보기 목록이 JS 에도 있고
+파이썬에도 있다. 두 벌을 둔 이유는 하나다 — 화면에서 막으면 대화가 그 자리에서
+멈추고, 서버에서 막는 것은 최종 관문이다. 그래서 **벌어지면 반드시 알아야 한다.**
+벌어지면 화면은 통과시키고 서버가 400/422 를 내서, 사용자는 왜 막혔는지 모른다.
+
+보는 것 넷.
+  ① 적용 범위 숫자 (나이·체질량지수·키·몸무게)
+  ② 보기 목록 — 질문마다 JS 가 보내는 값의 집합이 파이썬 표의 열쇠와 **같은지**
+  ③ 질문 id 가 파이썬이 읽는 칸 이름과 같은지
+  ④ 결과 화면 기준선 표의 사람 수 합
+
+실행:  python3 checks/check_screen.py
+"""
+import re
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "prep"))
+
+import app_input as AI                                        # noqa: E402
+from model import AGE_CAP, BMI_RANGE                          # noqa: E402
+
+HTML = (ROOT / "public" / "index.html").read_text()
+
+ok = bad = 0
+
+
+def chk(label, cond, note=""):
+    global ok, bad
+    if cond:
+        ok += 1
+    else:
+        bad += 1
+        print(f"  ✗ {label}" + (f" — {note}" if note else ""))
+
+
+def js_num(name):
+    m = re.search(rf"\b{name}\s*=\s*(-?[\d.]+)", HTML)
+    assert m, f"{name} 을 화면에서 못 찾았다"
+    return float(m.group(1))
+
+
+def js_pair(name):
+    m = re.search(rf"\b{name}\s*=\s*\[\s*(-?[\d.]+)\s*,\s*(-?[\d.]+)\s*\]", HTML)
+    assert m, f"{name} 을 화면에서 못 찾았다"
+    return (float(m.group(1)), float(m.group(2)))
+
+
+# ── ① 적용 범위 ──────────────────────────────────────────────────────
+chk("나이 하한이 같다", js_num("MIN_AGE") == AI.MIN_AGE,
+    f"화면 {js_num('MIN_AGE')} vs 파이썬 {AI.MIN_AGE}")
+chk("체질량지수 범위가 같다",
+    (js_num("BMI_LO"), js_num("BMI_HI")) == BMI_RANGE,
+    f"화면 {(js_num('BMI_LO'), js_num('BMI_HI'))} vs 파이썬 {BMI_RANGE}")
+chk("키 범위가 같다", js_pair("HT") == AI.HT_RANGE)
+chk("몸무게 범위가 같다", js_pair("WT") == AI.WT_RANGE)
+chk("나이 상한을 화면이 막지 않는다", js_num("AGE_MAX") > AGE_CAP,
+    "80 을 넘는 사람도 받아야 한다 — 상한은 서버가 80 으로 자른다 (D-050)")
+
+# ── ② 질문마다 보기 집합 ─────────────────────────────────────────────
+# 화면의 질문 한 덩어리씩 자른다. `{id:"xxx"` 로 시작하는 것만 질문이다.
+QJS = HTML.split("const Q = [")[1].split("\n];")[0]
+blocks = {}
+for part in QJS.split('{id:"')[1:]:
+    qid = part[:part.index('"')]
+    blocks[qid] = part
+
+VOCAB = {                       # 질문 id → 파이썬 쪽 보기 표
+    "sex": AI.SEX, "dm_dx": AI.DM_DX, "pregnant": AI.PREG,
+    "dm_family": AI.FAMILY, "smoked_ever": AI.EVER, "smoking_now": AI.NOW,
+    "htn_dx": AI.YESNO, "dyslip_dx": AI.YESNO,
+    "htn_med": AI.MED, "dyslip_med": AI.MED,
+    "drink_freq": AI.DRINK, "binge_freq": AI.BINGE,
+}
+for qid, table in VOCAB.items():
+    chk(f"{qid} 질문이 화면에 있다", qid in blocks)
+    if qid not in blocks:
+        continue
+    sent = set(re.findall(r'\["[^"]*","([^"]+)"\]', blocks[qid]))
+    chk(f"{qid} 보기가 같다", sent == set(table),
+        f"화면만 {sorted(sent - set(table))} · 파이썬만 {sorted(set(table) - sent)}")
+
+for qid in ("age", "height_cm", "weight_kg"):
+    chk(f"{qid} 는 직접 입력이다", f'"{qid}"' in HTML and "kind:\"num\"" in blocks.get(qid, ""))
+
+# ── ③ 화면이 보낼 수 있는 모든 답을 파이썬에 실제로 넣어 본다 ───────
+# 이름을 맞춰 보는 대신 **돌려 본다.** 보기 글자가 하나라도 어긋나면
+# `입력오류` 가 난다 — 그게 이 검산이 잡으려는 것이다. `적용대상아님` 은
+# 정상이다 (당뇨 진단 "있다" 처럼 일부러 막는 답이 있다).
+밑 = dict(age=52, sex="남", height_cm=172.0, weight_kg=78.0, dm_dx="없다",
+          dm_family="없다", smoked_ever="있다", smoking_now="매일",
+          htn_dx="있다", htn_med="복용", dyslip_dx="있다", dyslip_med="복용",
+          drink_freq="주2-3회", binge_freq="월1회", pregnant="아니오")
+
+보낸수 = 0
+for qid, table in VOCAB.items():
+    for 보기 in re.findall(r'\["[^"]*","([^"]+)"\]', blocks[qid]):
+        보낸수 += 1
+        try:
+            AI.to_model({**밑, qid: 보기})
+        except AI.적용대상아님:
+            pass                                   # 일부러 막는 답
+        except AI.입력오류 as e:
+            chk(f"{qid} = {보기} 를 파이썬이 받는다", False, str(e))
+        except Exception as e:                     # noqa: BLE001
+            chk(f"{qid} = {보기} 에서 뜻밖의 오류", False, f"{type(e).__name__}: {e}")
+chk(f"화면의 보기 {보낸수}개를 파이썬이 모두 받는다", True)
+
+# 화면이 묻지 않는 칸이 파이썬에 남아 있지 않은지 — 이름을 빼먹으면 NaN 이 된다
+chk("화면의 질문 id 가 모델 입력을 다 채운다",
+    len(AI.to_model(밑).columns) == 11, "11개가 아니다")
+chk("건너뛰기가 걸린 판도 통과한다",
+    AI.to_model({**밑, "smoked_ever": "없다", "smoking_now": None,
+                 "htn_dx": "없다", "htn_med": None,
+                 "dyslip_dx": "없다", "dyslip_med": None,
+                 "drink_freq": "전혀", "binge_freq": None}).shape == (1, 11))
+
+# ── ③-2 건너뛰기마다 보내는 것이 파이썬에 맞는지 ────────────────────
+# **칸을 빼는 것과 값을 보내는 것은 다르다.** 화면이 질문을 건너뛰어도 파이썬이
+# 그 칸을 읽는 경우가 있고, 그때 빼면 400 이 난다. 처음 판이 바로 그랬다 —
+# 흡연 경험 "모른다" 는 ⑨를 건너뛰는데 파이썬은 "없다" 일 때만 건너뛴다.
+남 = {k: v for k, v in 밑.items() if k != "pregnant"}
+건너뛰기 = [
+    ("성별 남 → 임신 안 물음", 남, None),
+    ("흡연 없다 → 현재흡연 빼기",
+     {**남, "smoked_ever": "없다"} | {"smoking_now": None}, None),
+    ("흡연 모름 → 현재흡연 '모른다' 보내기",
+     {**남, "smoked_ever": "모른다", "smoking_now": "모른다"}, None),
+    ("고혈압 없다 → 혈압약 빼기", {**남, "htn_dx": "없다", "htn_med": None}, None),
+    ("고지혈 없다 → 약 빼기", {**남, "dyslip_dx": "없다", "dyslip_med": None}, None),
+    ("음주 전혀 → 폭음 빼기", {**남, "drink_freq": "전혀", "binge_freq": None}, None),
+    ("음주 모름 → 폭음은 묻는다", {**남, "drink_freq": "모른다"}, None),
+]
+for 이름, 몸, _ in 건너뛰기:
+    몸 = {k: v for k, v in 몸.items() if v is not None}
+    try:
+        AI.to_model(몸)
+        chk(이름, True)
+    except Exception as e:                                     # noqa: BLE001
+        chk(이름, False, f"{type(e).__name__}: {e}")
+
+# 화면이 값을 채워 넣지 않으면 정말 막히는지 — payload() 가 있어야 하는 이유
+try:
+    AI.to_model({k: v for k, v in {**남, "smoked_ever": "모른다"}.items()
+                 if k != "smoking_now"})
+    chk("흡연 모름에서 칸을 빼면 파이썬이 막는다", False, "안 막혔다 — payload() 가 필요 없어졌나")
+except AI.입력오류:
+    chk("흡연 모름에서 칸을 빼면 파이썬이 막는다", True)
+chk("화면이 흡연 모름에 값을 채워 넣는다",
+    'A.smoked_ever === "모른다") p.smoking_now = "모른다"' in HTML)
+
+# ── ③-3 막힌 화면은 고칠 칸을 내놓는다 ──────────────────────────────
+for 관문, 칸 in [("나이", '"age"'), ("체질량지수", '"height_cm","weight_kg"')]:
+    chk(f"{관문} 관문이 고칠 칸을 내놓는다", f"fix:[{칸}]" in HTML.replace(", ", ","))
+
+# ── ④ 기준선 표 ──────────────────────────────────────────────────────
+cells = re.findall(r"\[(\d+),\s*(\d+)\]", HTML.split("const BASE")[1].split("};")[0])
+pos = sum(int(a) for a, _ in cells)
+tot = sum(int(b) for _, b in cells)
+chk("기준선 표가 12칸이다", len(cells) == 12, f"{len(cells)}칸")
+chk("기준선 표 인원 합이 학습 표본과 같다", tot == 9124, f"{tot:,}명")
+chk("기준선 표 양성 합이 학습 표본과 같다", pos == 1210, f"{pos:,}명")
+chk("기준선을 비율이 아니라 사람 수로 적었다", "/ n * 100" in HTML,
+    "퍼센트를 적어 넣으면 센 것과 어긋날 수 있다")
+
+print(f"\n{ok}/{ok + bad} 통과")
+sys.exit(1 if bad else 0)
