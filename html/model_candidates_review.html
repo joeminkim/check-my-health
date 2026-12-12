@@ -41,7 +41,7 @@ h1,h2,h3{line-height:1.3;text-wrap:balance;letter-spacing:-.01em}
 .eyebrow{font:600 12.5px/1 var(--mono);letter-spacing:.08em;color:var(--accent)}
 .cover h1{font-size:clamp(26px,5vw,38px);font-weight:700}
 .cover .lede{font-size:clamp(15px,2.2vw,18px);color:var(--ink-2);max-width:46em}
-.meta{display:flex;flex-wrap:wrap;gap:8px 20px;font-size:13.5px;color:var(--ink-3)}
+.meta{display:flex;flex-wrap:wrap;gap:8px 20px;font-size:13.5px;color:var(--ink-2)}
 .meta b{color:var(--ink-2);font-weight:600}
 .slide{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:clamp(20px,4vw,32px);display:flex;flex-direction:column;gap:16px}
 .slide-head{display:flex;flex-direction:column;gap:8px}
@@ -49,7 +49,7 @@ h1,h2,h3{line-height:1.3;text-wrap:balance;letter-spacing:-.01em}
 .slide-head h2{font-size:clamp(20px,3vw,25px);font-weight:700}
 .slide-head p{color:var(--ink-2);max-width:48em}
 h3{font-size:16.5px;margin-top:6px}
-.note{font-size:13.5px;color:var(--ink-3)}
+.note{font-size:13.5px;color:var(--ink-2)}
 .verdict{background:var(--accent-soft);border-radius:12px;padding:16px 20px;display:flex;flex-direction:column;gap:4px}
 .verdict strong{font-size:18px}
 .verdict span{color:var(--ink-2);font-size:15px}
@@ -61,20 +61,20 @@ code{font-family:var(--mono);font-size:.88em;background:var(--soft);padding:1px 
 table{border-collapse:collapse;width:100%;font-size:14px;background:var(--surface)}
 th,td{padding:9px 12px;text-align:left;vertical-align:top;border-bottom:1px solid var(--line)}
 tbody tr:last-child td{border-bottom:0}
-thead th{font-size:12.5px;font-weight:600;color:var(--ink-3);background:var(--soft);white-space:nowrap}
+thead th{font-size:12.5px;font-weight:600;color:var(--ink-2);background:var(--soft);white-space:nowrap}
 td.r,th.r{text-align:right;white-space:nowrap}
 td.c,th.c{text-align:center}
 tr.base td{background:var(--soft)}
-tr.grp td{background:var(--soft);font-size:12.5px;font-weight:600;color:var(--ink-3);padding-block:6px}
+tr.grp td{background:var(--soft);font-size:12.5px;font-weight:600;color:var(--ink-2);padding-block:6px}
 td.best{font-weight:700;color:var(--ink)}
 .tag{display:inline-block;font:600 12px/1 var(--sans);padding:5px 8px;border-radius:6px;white-space:nowrap}
 .tag.pass{color:var(--pass);background:var(--pass-bg)}
 .tag.fail{color:var(--fail);background:var(--fail-bg)}
 .good{color:var(--pass);font-weight:600}
-.chart{position:relative;width:100%}
+.chart{position:relative;width:100%;overflow-x:auto}
 .chart svg{display:block;width:100%;height:auto;overflow:visible}
 .chart text{font-family:var(--sans);fill:var(--ink-2);font-size:12px}
-.chart .axis text{fill:var(--ink-3);font-family:var(--mono);font-size:11px}
+.chart .axis text{fill:var(--ink-2);font-family:var(--mono);font-size:11px}
 .chart .gridl{stroke:var(--grid);stroke-width:1}
 .chart .zero{stroke:var(--ink-3);stroke-width:1.5;stroke-dasharray:4 3}
 .legend{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:13.5px;color:var(--ink-2)}
@@ -94,11 +94,11 @@ td.best{font-weight:700;color:var(--ink)}
   <div class="meta">
     <span><b>작성</b> 2026-12-13</span>
     <span><b>자료</b> 국민건강영양조사 2022–2023, 9,124명 (양성 1,210명, 조사구 384개)</span>
-    <span><b>2024년 자료</b> 열지 않음 (최종 평가용)</span>
+    <span><b>2024년 자료</b> 이번 후보 비교에 사용하지 않음 · 최종 성능 평가 예정</span>
   </div>
   <div class="verdict">
     <strong>결론: 교체 조건을 통과한 후보가 없어 현행 모델 A 를 유지합니다.</strong>
-    <span>가장 나은 XGBoost(D1C)는 2023년의 확률 지표(log loss, Brier)에서만 A 보다 확실히 나았고, AUROC 는 두 평가 모두에서 A 와 구별되지 않았습니다.</span>
+    <span>XGBoost(D1C)는 2023년 평가에서 A 대비 log loss 와 Brier 차이의 95% 구간이 개선 방향에 있었습니다. AUROC 차이의 95% 구간은 두 평가 모두에서 0 을 걸쳤습니다.</span>
   </div>
 </header>
 
@@ -107,7 +107,7 @@ td.best{font-weight:700;color:var(--ink)}
   <ul class="plain">
     <li><b>교차검증:</b> 2022–23년 9,124명을 조사구 단위로 5겹으로 나눔 (<code>StratifiedGroupKFold(5)</code>, 층 = 양성 × 연도).</li>
     <li><b>2022 → 2023:</b> 2022년 4,352명으로 학습하고 2023년 4,772명(양성 597명)에 적용. 해가 바뀌어도 통하는지 봅니다.</li>
-    <li><b>비교:</b> 같은 사람에게 낸 두 모델의 지표 차이를, 조사구를 2,000번 다시 뽑아(연도 안에서) 95% 구간으로 잽니다.</li>
+    <li><b>비교:</b> 같은 사람에게 낸 두 모델의 지표 차이를, 조사구를 2,000번 다시 뽑아(연도 안에서) 95% 구간으로 잽니다. <b>이 구간은 이미 얻은 예측값을 고정하고 이 평가 표본(조사 가중치 없음)에서 잰 것입니다.</b> 모델을 다시 학습하거나 설정을 다시 고를 때 생기는 변동은 들어 있지 않습니다.</li>
     <li><b>교체 조건 (결과를 보기 전에 정함):</b> 후보 − A 의 <b>AUROC</b> 차이 95% 구간 하한이 <b>두 평가 모두에서</b> 0 을 넘어야 교체. log loss · Brier · 보정은 기록만 합니다. 여럿이 통과하면 단순한 모델(로지스틱 &lt; 스플라인 &lt; EBM &lt; XGBoost).</li>
   </ul>
   <p class="note">D1 · D1F · D1C 와 절편 보정은 앞 결과를 본 뒤 만든 변형이라 탐색 결과입니다. 2023년도 이미 여러 번 본 개발용 자료입니다.</p>
@@ -144,11 +144,11 @@ td.best{font-weight:700;color:var(--ink)}
   <div class="legend" aria-hidden="true">
     <span><svg viewBox="0 0 26 12"><line x1="2" y1="6" x2="24" y2="6" stroke="var(--s1)" stroke-width="2"/><circle cx="13" cy="6" r="4.5" fill="var(--s1)"/></svg>하한이 0 위 (그 평가 통과)</span>
     <span><svg viewBox="0 0 26 12"><line x1="2" y1="6" x2="24" y2="6" stroke="var(--ink-3)" stroke-width="2"/><circle cx="13" cy="6" r="4.5" fill="var(--surface)" stroke="var(--ink-3)" stroke-width="2"/></svg>구간이 0 을 걸침 (통과 못함)</span>
-    <span><svg viewBox="0 0 26 12"><line x1="2" y1="6" x2="24" y2="6" stroke="var(--fail)" stroke-width="2"/><rect x="8.5" y="1.5" width="9" height="9" fill="var(--fail)"/></svg>상한이 0 아래 (A 보다 확실히 나쁨)</span>
+    <span><svg viewBox="0 0 26 12"><line x1="2" y1="6" x2="24" y2="6" stroke="var(--fail)" stroke-width="2"/><rect x="8.5" y="1.5" width="9" height="9" fill="var(--fail)"/></svg>상한이 0 아래 (구간 전체가 A 보다 나쁜 방향)</span>
   </div>
   <div class="chart" id="forest" role="img" aria-label="후보 12개의 AUROC 차이와 95% 구간, 교차검증과 2022→2023 두 패널. 아래 표에 같은 값이 있습니다."></div>
   <div class="tbl"><table>
-    <thead><tr><th>후보</th><th class="r">교차검증 차이 [95%]</th><th class="r">2022→2023 차이 [95%]</th><th class="c">교체</th></tr></thead>
+    <thead><tr><th>후보</th><th class="r">5겹 교차검증 차이 [95%]</th><th class="r">2022→2023 차이 [95%]</th><th class="c">교체</th></tr></thead>
     <tbody id="forest-table"></tbody>
   </table></div>
 
@@ -161,7 +161,7 @@ td.best{font-weight:700;color:var(--ink)}
     </thead>
     <tbody id="metric-table"></tbody>
   </table></div>
-  <p class="note">2023년에는 모든 모델이 평균 예측 14.0~14.3% 로 실제 12.5% 보다 높게 봅니다. 해가 바뀌어 생긴 치우침입니다.</p>
+  <p class="note">2023년 평가 표본에서는 모든 모델의 평균 예측(14.0~14.3%)이 실제 양성률(12.5%)보다 높았습니다. 원인은 이번 분석으로 확인하지 않았습니다.</p>
 </section>
 
 <section class="slide" aria-labelledby="s4">
@@ -179,19 +179,19 @@ td.best{font-weight:700;color:var(--ink)}
     <thead><tr><th>비교</th><th class="r">교차검증 log loss</th><th class="r">교차검증 Brier</th><th class="r">2023 log loss</th><th class="r">2023 Brier</th></tr></thead>
     <tbody id="prob-vs-a"></tbody>
   </table></div>
-  <p class="note">초록 = 구간 전체가 개선 쪽 (확실히 나음).</p>
+  <p class="note">초록 = 95% 구간 전체가 개선 방향. 구간 끝이 <b>0 에 매우 가까움</b>으로 적힌 칸은 출력 정밀도(소수 넷째 자리)에서 0 으로 보여, 방향을 판정하지 않았습니다.</p>
 
   <h3>학습마다 고른 설정과 나무 수</h3>
   <div class="tbl"><table>
-    <thead><tr><th>학습</th><th>D1F 설정 (깊이 · 잎 최소 · subsample)</th><th class="r">D1F 나무 수</th><th>D1C 설정</th><th class="r">D1C 나무 수</th></tr></thead>
+    <thead><tr><th>학습</th><th>D1F 설정 (max_depth · min_child_weight · subsample)</th><th class="r">D1F 나무 수</th><th>D1C 설정</th><th class="r">D1C 나무 수</th></tr></thead>
     <tbody id="picks"></tbody>
   </table></div>
 
   <ul class="plain">
-    <li><b>선택 방식 변경은 D1F 를 개선했습니다.</b> 2023년 AUROC(+0.0033) · log loss · Brier 의 구간이 모두 개선 쪽에 있습니다. 교차검증에서는 log loss 만 경계선에서 개선이고, AUROC 는 0 을 걸칩니다.</li>
+    <li><b>2023년 평가에서는 D1C − D1F 의 AUROC(+0.0033) · log loss · Brier 차이의 95% 구간이 모두 개선 방향에 있었습니다.</b> 교차검증에서는 AUROC 구간이 0 을 걸치고, log loss 구간의 상한은 0 에 매우 가깝습니다.</li>
     <li><b>A 대비로는 교체 조건 불통과입니다.</b> AUROC 차이 하한이 교차검증 −0.0062, 2023 −0.0026 입니다.</li>
-    <li><b>A 보다 확실히 나은 지표는 2023년 log loss (−0.0049) 와 Brier (−0.0016) 뿐입니다.</b> 교차검증의 확률 지표는 구간이 0 을 걸칩니다.</li>
-    <li>2022년 전체 학습에서 D1F 는 217그루, D1C 는 134그루를 골랐습니다(같은 설정). 15% 한 덩어리로 정한 나무 수가 더 흔들렸던 것으로 보입니다.</li>
+    <li><b>A 대비 95% 구간이 개선 방향에 있던 지표는 2023년 log loss (−0.0049) 와 Brier (−0.0016) 뿐입니다.</b> 교차검증의 확률 지표는 구간이 0 을 걸칩니다.</li>
+    <li>2022년 전체 학습에서 두 선택 방식은 같은 설정에 다른 나무 수를 골랐습니다(D1F 217그루, D1C 134그루). 어느 방식이 덜 흔들리는지는 분할을 여러 번 바꿔 나무 수와 예측값의 변동을 재야 알 수 있어, 이번 결과로는 판단하지 않습니다.</li>
   </ul>
 </section>
 
@@ -200,19 +200,19 @@ td.best{font-weight:700;color:var(--ink)}
     <p>2022년 자료만 조사구 5겹으로 나눠 겹 밖 예측을 만들고(XGBoost 의 설정 선택도 그 겹의 학습 자료 안에서), 예측 logit 에 더할 <b>상수 δ 하나</b>를 2022 평균 예측 = 실제가 되도록 정했습니다. 2022년 전체로 학습한 각 모델의 2023년 예측에 δ 를 그대로 더해 평가했습니다. 순위가 바뀌지 않으므로 AUROC 는 그대로입니다.</p></div>
   <div class="tbl"><table>
     <thead>
-      <tr><th rowspan="2">모델</th><th class="r" rowspan="2">δ</th><th class="c" colspan="2">2023 log loss</th><th class="c" colspan="2">2023 Brier</th><th class="c" colspan="2">2023 평균 예측 (실제 12.51%)</th><th class="c" colspan="2">30% 이상 구간 과대 예측</th><th class="r" rowspan="2">AUROC (전후 같음)</th></tr>
-      <tr><th class="r">전</th><th class="r">후</th><th class="r">전</th><th class="r">후</th><th class="r">전</th><th class="r">후</th><th class="r">전</th><th class="r">후</th></tr>
+      <tr><th rowspan="2">모델</th><th class="r" rowspan="2">δ</th><th class="c" colspan="2">2023 log loss</th><th class="c" colspan="2">2023 Brier</th><th class="c" colspan="2">2023 평균 예측</th><th class="c" colspan="2">30% 이상 인원</th><th class="c" colspan="2">30% 이상 과대 예측</th></tr>
+      <tr><th class="r">전</th><th class="r">후</th><th class="r">전</th><th class="r">후</th><th class="r">전</th><th class="r">후</th><th class="r">전</th><th class="r">후</th><th class="r">전</th><th class="r">후</th></tr>
     </thead>
     <tbody id="calib"></tbody>
   </table></div>
   <ul class="plain">
-    <li><b>보정은 2023년 확률을 개선하지 못했습니다.</b> δ 가 −0.002 ~ +0.003 으로 거의 0 이라, log loss · Brier 변화가 소수 넷째 자리 아래입니다.</li>
-    <li><b>이유:</b> 2022년 안의 겹 밖 예측은 이미 평균이 실제와 같았습니다(A 14.11% 대 실제 14.09%). 2023년의 과대 예측은 해가 바뀌어 생긴 것이라 2022년 자료만으로는 보이지 않습니다.</li>
-    <li>30% 이상 구간은 모델마다 든 사람이 달라(보정 전 A 538명, D1F 519명, D1C 467명) 모델끼리의 과대 예측 크기를 같은 사람끼리 비교한 것이 아닙니다.</li>
+    <li><b>2022년 자료로 정한 절편 보정의 효과는 작았습니다.</b> δ 가 −0.002 ~ +0.003 으로 거의 0 이라, 2023년 log loss · Brier 변화가 소수 넷째 자리 아래입니다. 2023년 실제 양성률은 12.51% 입니다. AUROC 는 보정 전후 같았습니다(A 0.7624, D1F 0.7637, D1C 0.7670).</li>
+    <li>2022년 겹 밖 예측의 평균이 이미 실제와 거의 같았습니다(A 14.11% 대 실제 14.09%). 그래서 δ 가 0 근처로 나왔고, 2023년 평가 표본의 평균 과대 예측은 거의 그대로 남았습니다. 과대 예측의 원인은 이번 분석으로 확인하지 않았습니다.</li>
+    <li>30% 이상 구간은 모델마다 든 사람이 다르고, 같은 모델에서도 보정 전후로 경계를 넘나드는 사람이 있습니다(D1F 519 → 516명, D1C 467 → 471명). 그래서 이 칸의 변화에는 확률 조정과 집단 구성 변화가 함께 들어 있습니다.</li>
   </ul>
 </section>
 
-<p class="note">재현: <code>python3 eda/05_candidates.py</code> (A · B · EBM · D), <code>python3 eda/05_candidates.py D</code> (D · D1 · D1F), <code>python3 eda/05_candidates.py --calib D1F D1C</code> (D1C · 보정). scikit-learn 1.9.1 · xgboost 3.2.0 · interpret-core 0.7.8 · numpy 2.4.6 · pandas 3.0.5.</p>
+<p class="note">재현: <code>python3 eda/05_candidates.py</code> (모든 후보: A · B3 · B5 · EBM 6가지 · D · D1 · D1F · D1C), <code>python3 eda/05_candidates.py D</code> (A 와 이름이 D 로 시작하는 D · D1 · D1F · D1C), <code>python3 eda/05_candidates.py --calib D1F D1C</code> (A · D1F · D1C 비교와 절편 보정). scikit-learn 1.9.1 · xgboost 3.2.0 · interpret-core 0.7.8 · numpy 2.4.6 · pandas 3.0.5.</p>
 
 </div>
 
@@ -251,11 +251,12 @@ const METRICS = [
   {n:"D1F", cv:[0.7651,0.3368,0.1037,0.9873], t:[0.7637,0.3270,0.1004,0.9590]},
   {n:"D1C (새 시도)", cv:[0.7659,0.3363,0.1036,0.9936], t:[0.7670,0.3258,0.0996,1.0856]},
 ];
-// [차이, 하한, 상한]. 출력의 −0.0000 은 0 보다 아주 조금 작은 값, +0.0000 은 아주 조금 큰 값
+// [차이, 하한, 상한]. NEAR0 = 출력이 ±0.0000 이라 소수 넷째 자리에서 0 으로 보이는 끝값 — 방향을 판정하지 않는다
+const NEAR0 = "0 에 매우 가까움";
 const D1C_D1F = [
   {n:"AUROC", up:true, cv:[0.0008,-0.0002,0.0019], t:[0.0033,0.0010,0.0058]},
-  {n:"log loss", cv:[-0.0005,-0.0010,-0.00001], t:[-0.0012,-0.0024,-0.0001]},
-  {n:"Brier", cv:[-0.0001,-0.0003,0.00001], t:[-0.0008,-0.0012,-0.0004]},
+  {n:"log loss", cv:[-0.0005,-0.0010,NEAR0], t:[-0.0012,-0.0024,-0.0001]},
+  {n:"Brier", cv:[-0.0001,-0.0003,NEAR0], t:[-0.0008,-0.0012,-0.0004]},
 ];
 const PROB_VS_A = [
   {n:"D1F − A", v:[[-0.0014,-0.0039,0.0010],[-0.0003,-0.0010,0.0005],[-0.0037,-0.0064,-0.0008],[-0.0008,-0.0018,0.0001]]},
@@ -269,11 +270,11 @@ const PICKS = [
   ["교차검증 겹 5", "2 · 10 · 0.8", 178, "2 · 1 · 0.8", 196],
   ["2022 전체 (→ 2023)", "2 · 1 · 0.8", 217, "2 · 1 · 0.8", 134],
 ];
-// δ, log loss 전/후, Brier 전/후, 평균 예측% 전/후, 30%↑ 과대 %p 전/후, AUROC
+// δ, log loss 전/후, Brier 전/후, 평균 예측% 전/후, 30%↑ 인원 전/후, 30%↑ 과대 %p 전/후, AUROC
 const CALIB = [
-  {n:"A 로지스틱", d:-0.0021, ll:[0.3307,0.3307], br:[0.1012,0.1012], m:[13.996,13.974], hi:[12.14,12.10], auc:0.7624},
-  {n:"XGBoost D1F", d:-0.0023, ll:[0.3270,0.3270], br:[0.1004,0.1004], m:[13.970,13.946], hi:[9.10,8.93], auc:0.7637},
-  {n:"XGBoost D1C", d:0.0026, ll:[0.3258,0.3259], br:[0.0996,0.0996], m:[14.160,14.189], hi:[6.06,6.33], auc:0.7670},
+  {n:"A 로지스틱", d:-0.0021, ll:[0.3307,0.3307], br:[0.1012,0.1012], m:[13.996,13.974], k:[538,538], hi:[12.14,12.10], auc:0.7624},
+  {n:"XGBoost D1F", d:-0.0023, ll:[0.3270,0.3270], br:[0.1004,0.1004], m:[13.970,13.946], k:[519,516], hi:[9.10,8.93], auc:0.7637},
+  {n:"XGBoost D1C", d:0.0026, ll:[0.3258,0.3259], br:[0.0996,0.0996], m:[14.160,14.189], k:[467,471], hi:[6.06,6.33], auc:0.7670},
 ];
 
 // ── DOM 도우미 (문자열을 HTML 로 해석하지 않는다) ──
@@ -282,50 +283,67 @@ const el = (tag, attrs = {}, parent) => { const e = document.createElementNS(NS,
   for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); if (parent) parent.appendChild(e); return e; };
 const H = (tag, cls, ...kids) => { const e = document.createElement(tag); if (cls) e.className = cls;
   for (const k of kids.flat()) e.append(k instanceof Node ? k : String(k)); return e; };
-const sgn = v => { const s = Math.abs(v).toFixed(4); return (v > 0 ? "+" : v < 0 ? "−" : "") + s; };
+const sgn = v => typeof v === "string" ? v : (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(v).toFixed(4);
 const ciText = a => `${sgn(a[0])} [${sgn(a[1])}, ${sgn(a[2])}]`;
 const state = a => a[1] > 0 ? "pass" : a[2] < 0 ? "worse" : "none";
-// 개선 쪽이 확실하면 초록 — up 이면 하한 > 0, 아니면 상한 < 0
-const ciCell = (a, up) => H("td", "r num" + ((up ? a[1] > 0 : a[2] < 0) ? " good" : ""), ciText(a));
+// 95% 구간 전체가 개선 방향이면 초록 — up 이면 하한 > 0, 아니면 상한 < 0. NEAR0 끝값은 판정하지 않는다
+const ciCell = (a, up) => { const b = up ? a[1] : a[2];
+  return H("td", "r num" + (typeof b === "number" && (up ? b > 0 : b < 0) ? " good" : ""), ciText(a)); };
 
 function tipFor(box) { const t = H("div", "tip"); box.appendChild(t);
   return { show(lines, x, y) {
       t.replaceChildren(...lines.flatMap((ln, i) => i ? [document.createElement("br"), ln] : [ln]));
       t.style.opacity = 1; const bw = box.clientWidth, tw = t.offsetWidth;
-      t.style.left = Math.min(Math.max(x + 12, 0), bw - tw) + "px"; t.style.top = (y - t.offsetHeight - 10) + "px"; },
+      t.style.left = Math.min(Math.max(x + 12, 0), Math.max(bw, box.scrollWidth) - tw) + "px";
+      t.style.top = (y - t.offsetHeight - 10 < 0 ? y + 16 : y - t.offsetHeight - 10) + "px"; },
     hide() { t.style.opacity = 0; } }; }
 
 // ── 숲 그림 ──
+// 넓은 화면은 두 패널을 나란히(viewBox 960 을 줄여 그림). 좁은 화면(상자 700px 미만)은 위아래로 쌓고
+// 상자의 실제 픽셀 너비로 다시 그린다 — 줄여 그리면 390px 화면에서 글씨가 4px 까지 작아진다.
 (function forest() {
   const box = document.getElementById("forest"), tip = tipFor(box);
-  const W = 960, labelW = 200, gap = 30, panelW = (W - labelW - gap) / 2, rowH = 28, top = 34, Hh = top + FOREST.length * rowH + 30;
-  const svg = el("svg", {viewBox: `0 0 ${W} ${Hh}`}, box);
-  const dom = [-0.012, 0.014];
-  const xs = (p, v) => labelW + p * (panelW + gap) + (v - dom[0]) / (dom[1] - dom[0]) * panelW;
-  ["교차검증 (같은 해 안)", "2022 → 2023 (다른 해)"].forEach((title, p) => {
-    el("text", {x: labelW + p * (panelW + gap), y: 14, "font-weight": 600, fill: "var(--ink)"}, svg).textContent = title;
-    const ax = el("g", {class: "axis"}, svg);
-    [-0.01, -0.005, 0, 0.005, 0.01].forEach(v => {
-      el("line", {x1: xs(p, v), x2: xs(p, v), y1: top - 6, y2: Hh - 26, class: v === 0 ? "zero" : "gridl"}, svg);
-      el("text", {x: xs(p, v), y: Hh - 8, "text-anchor": "middle"}, ax).textContent = v === 0 ? "0" : (v > 0 ? "+" : "−") + Math.abs(v);
+  const TITLES = ["2022–2023년 조사구 5겹 교차검증", "2022년 학습 → 2023년 적용"];
+  const dom = [-0.012, 0.014], rowH = 28, top = 34, n = FOREST.length, panelH = top + n * rowH + 30;
+  function draw(narrow) {
+    box.querySelectorAll("svg").forEach(e => e.remove());
+    const W = narrow ? Math.max(box.clientWidth, 300) : 960, labelW = narrow ? 136 : 200, gap = 30;
+    const panelW = narrow ? W - labelW - 14 : (W - labelW - gap) / 2;
+    const Hh = narrow ? panelH * 2 + 12 : panelH;
+    const svg = el("svg", {viewBox: `0 0 ${W} ${Hh}`}, box);
+    box.prepend(svg);
+    const ox = p => narrow ? labelW : labelW + p * (panelW + gap), oy = p => narrow ? p * (panelH + 12) : 0;
+    const xs = (p, v) => ox(p) + (v - dom[0]) / (dom[1] - dom[0]) * panelW;
+    TITLES.forEach((title, p) => {
+      el("text", {x: ox(p), y: oy(p) + 14, "font-weight": 600, fill: "var(--ink)"}, svg).textContent = title;
+      const ax = el("g", {class: "axis"}, svg);
+      (narrow ? [-0.01, 0, 0.01] : [-0.01, -0.005, 0, 0.005, 0.01]).forEach(v => {
+        el("line", {x1: xs(p, v), x2: xs(p, v), y1: oy(p) + top - 6, y2: oy(p) + panelH - 26, class: v === 0 ? "zero" : "gridl"}, svg);
+        el("text", {x: xs(p, v), y: oy(p) + panelH - 8, "text-anchor": "middle"}, ax).textContent = v === 0 ? "0" : (v > 0 ? "+" : "−") + Math.abs(v);
+      });
     });
-  });
-  FOREST.forEach((r, i) => {
-    const y = top + i * rowH + rowH / 2, isNew = r.n.includes("새 시도");
-    el("text", {x: labelW - 12, y: y + 4, "text-anchor": "end", fill: isNew ? "var(--ink)" : "var(--ink-2)",
-      "font-weight": isNew ? 600 : 400}, svg).textContent = r.n;
-    [r.cv, r.t].forEach((a, p) => {
-      const s = state(a), col = s === "pass" ? "var(--s1)" : s === "worse" ? "var(--fail)" : "var(--ink-3)";
-      el("line", {x1: xs(p, a[1]), x2: xs(p, a[2]), y1: y, y2: y, stroke: col, "stroke-width": 2, "stroke-linecap": "round"}, svg);
-      if (s === "worse") el("rect", {x: xs(p, a[0]) - 5, y: y - 5, width: 10, height: 10, fill: col, stroke: "var(--surface)", "stroke-width": 2}, svg);
-      else el("circle", {cx: xs(p, a[0]), cy: y, r: 5.5, fill: s === "pass" ? col : "var(--surface)", stroke: s === "pass" ? "var(--surface)" : col, "stroke-width": 2}, svg);
-      const hit = el("rect", {x: labelW + p * (panelW + gap), y: y - rowH / 2, width: panelW, height: rowH, fill: "transparent"}, svg);
-      const lab = s === "pass" ? "하한이 0 위 — 이 평가 통과" : s === "worse" ? "상한이 0 아래 — A 보다 나쁨" : "0 을 걸침 — 통과 못함";
-      hit.addEventListener("mousemove", e => { const b = box.getBoundingClientRect();
-        tip.show([H("b", null, r.n), p ? "2022 → 2023" : "교차검증", H("span", "num", ciText(a)), lab], e.clientX - b.left, e.clientY - b.top); });
-      hit.addEventListener("mouseleave", () => tip.hide());
+    FOREST.forEach((r, i) => {
+      const isNew = r.n.includes("새 시도");
+      [r.cv, r.t].forEach((a, p) => {
+        const y = oy(p) + top + i * rowH + rowH / 2;
+        if (p === 0 || narrow) el("text", {x: labelW - 12, y: y + 4, "text-anchor": "end", fill: isNew ? "var(--ink)" : "var(--ink-2)",
+          "font-weight": isNew ? 600 : 400, "font-size": narrow ? 11 : 12}, svg).textContent = r.n;
+        const s = state(a), col = s === "pass" ? "var(--s1)" : s === "worse" ? "var(--fail)" : "var(--ink-3)";
+        el("line", {x1: xs(p, a[1]), x2: xs(p, a[2]), y1: y, y2: y, stroke: col, "stroke-width": 2, "stroke-linecap": "round"}, svg);
+        if (s === "worse") el("rect", {x: xs(p, a[0]) - 5, y: y - 5, width: 10, height: 10, fill: col, stroke: "var(--surface)", "stroke-width": 2}, svg);
+        else el("circle", {cx: xs(p, a[0]), cy: y, r: 5.5, fill: s === "pass" ? col : "var(--surface)", stroke: s === "pass" ? "var(--surface)" : col, "stroke-width": 2}, svg);
+        const hit = el("rect", {x: ox(p), y: y - rowH / 2, width: panelW, height: rowH, fill: "transparent"}, svg);
+        const lab = s === "pass" ? "하한이 0 위 — 이 평가 통과" : s === "worse" ? "상한이 0 아래 — 구간 전체가 A 보다 나쁜 방향" : "0 을 걸침 — 통과 못함";
+        hit.addEventListener("mousemove", e => { const b = box.getBoundingClientRect();
+          tip.show([H("b", null, r.n), TITLES[p], H("span", "num", ciText(a)), lab], e.clientX - b.left + box.scrollLeft, e.clientY - b.top); });
+        hit.addEventListener("mouseleave", () => tip.hide());
+      });
     });
-  });
+  }
+  let mode;
+  const fit = () => { const narrow = box.clientWidth < 700, key = narrow ? box.clientWidth : "wide";
+    if (key !== mode) { mode = key; draw(narrow); } };
+  addEventListener("resize", fit); fit();
   document.getElementById("forest-table").append(...FOREST.map(r => {
     const both = r.cv[1] > 0 && r.t[1] > 0;
     return H("tr", null, H("td", null, r.n), H("td", "r num", ciText(r.cv)), H("td", "r num", ciText(r.t)),
@@ -358,8 +376,7 @@ document.getElementById("picks").append(...PICKS.map(p =>
 document.getElementById("calib").append(...CALIB.map(r =>
   H("tr", null, H("td", null, r.n), H("td", "r num", sgn(r.d)),
     r.ll.map(v => H("td", "r num", v.toFixed(4))), r.br.map(v => H("td", "r num", v.toFixed(4))),
-    r.m.map(v => H("td", "r num", v.toFixed(2) + "%")), r.hi.map(v => H("td", "r num", "+" + v.toFixed(1) + "%p")),
-    H("td", "r num", r.auc.toFixed(4)))));
+    r.m.map(v => H("td", "r num", v.toFixed(2) + "%")), r.k.map(v => H("td", "r num", v)), r.hi.map(v => H("td", "r num", "+" + v.toFixed(1) + "%p")))));
 </script>
 </body>
 </html>
