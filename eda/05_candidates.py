@@ -1,4 +1,4 @@
-"""후보 모델 비교 — 현행 모델 (A) 대 스플라인 로지스틱 (B3, B5) · EBM 6가지 (C).
+"""후보 모델 비교 — 현행 모델 (A) 대 스플라인 로지스틱 (B3, B5) · EBM 6가지 (C) · XGBoost (D).
 
 규칙은 결과를 보기 전에 적었다: archive/모델비교_사전기록_2026-12-12.md
   · 주지표 AUROC. 교차검증과 2022→2023 **둘 다에서** 차이의 95% 구간 하한이 0 을 넘어야 교체.
@@ -7,9 +7,10 @@
 
 자료는 2022–2023년뿐이다 (prep/data.py 가 hn22·hn23 만 읽는다). 2024년은 열지 않는다.
 
-실행:  python3 eda/05_candidates.py
-      EBM 은 `interpret` 가 필요하다. 프로젝트 환경에는 없어서, 2026-12-12 실행은
-      interpret-core 0.7.8 을 깐 별도 환경(sklearn 1.9.1·numpy 2.4.6·pandas 3.0.5 로 맞춤)에서 했다.
+실행:  python3 eda/05_candidates.py          모두
+      python3 eda/05_candidates.py D        A 와 이름이 D 로 시작하는 모델만
+      EBM·XGBoost 는 `interpret`·`xgboost` 가 필요하다. 프로젝트 환경에는 없어서, 2026-12-12 실행은
+      interpret-core 0.7.8·xgboost 3.2.0 을 깐 별도 환경(sklearn 1.9.1·numpy 2.4.6·pandas 3.0.5 로 맞춤)에서 했다.
 """
 import sys
 from pathlib import Path
@@ -20,7 +21,7 @@ from scipy.optimize import brentq
 from sklearn.compose import ColumnTransformer
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import brier_score_loss, log_loss, roc_auc_score
-from sklearn.model_selection import StratifiedGroupKFold
+from sklearn.model_selection import GroupShuffleSplit, StratifiedGroupKFold
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OneHotEncoder, SplineTransformer
 
@@ -43,6 +44,8 @@ X, ch, y = X[keep].reset_index(drop=True), ch[keep].reset_index(drop=True), y[ke
 if (len(X), int(y.sum())) != (9124, 1210):
     raise ValueError(f"{len(X)}명 · 양성 {int(y.sum())}명 — 9,124·1,210 이어야 한다")
 Xp = M.prepare(X)
+if not np.array_equal(Xp.index.to_numpy(), np.arange(len(Xp))):
+    raise ValueError("Xp 의 번호가 0..n-1 이 아니다 — TunedXGB 가 다른 사람을 집는다")
 
 
 def text(s):
@@ -76,6 +79,47 @@ MODELS = {"A 현행": M.make, "B3 스플라인(3)": lambda: spline(3), "B5 스�
 for i in (0, 3, 10):                       # 사전 기록의 순서 = 단순한 순서
     for b in (32, 1024):
         MODELS[f"C EBM(상호{i},칸{b})"] = (lambda i=i, b=b: ebm(i, b))
+
+# XGBoost 입력: 원핫은 보기 목록을 못 박아 두어 자료에서 배우는 값이 없다 — 전원에 한 번 만들어도 새지 않는다
+Z = ColumnTransformer([("연속", "passthrough", M.CONT), ("이진", "passthrough", M.BIN),
+                       ("범주", OneHotEncoder(categories=[M.CATS[c] for c in M.CAT]), M.CAT)]
+                      ).fit_transform(Xp).astype(np.float32)
+GRID = [dict(max_depth=d, min_child_weight=w, subsample=s)
+        for d in (1, 2, 3) for w in (1, 10) for s in (1.0, 0.8)]
+XGB_LOG = []
+
+
+def xgb_fit(cfg, rows):
+    """조기 종료 — 학습 자료에서 조사구 15% 를 떼어 그 AUROC 로 멈춘다."""
+    import xgboost as xgb
+    a, b = next(GroupShuffleSplit(1, test_size=0.15, random_state=SEED).split(rows, groups=psu[rows]))
+    m = xgb.XGBClassifier(n_estimators=2000, learning_rate=0.05, early_stopping_rounds=50,
+                          eval_metric="auc", random_state=SEED, **cfg)
+    return m.fit(Z[rows[a]], y[rows[a]], eval_set=[(Z[rows[b]], y[rows[b]])], verbose=False)
+
+
+class TunedXGB:
+    """12가지 중 하나를 **학습 자료 안에서만** 고른다 (조사구 3겹, 평균 log loss)."""
+
+    def fit(self, Xdf, _y):
+        rows = Xdf.index.to_numpy()                      # Xp 는 0..n-1 번호다
+        inner = list(StratifiedGroupKFold(3, shuffle=True, random_state=SEED)
+                     .split(rows, strata[rows], psu[rows]))
+        loss = [np.mean([log_loss(y[rows[te]], xgb_fit(c, rows[tr]).predict_proba(Z[rows[te]])[:, 1])
+                         for tr, te in inner]) for c in GRID]
+        best = GRID[int(np.argmin(loss))]                # 같으면 앞의 것 = 단순한 쪽
+        self.m = xgb_fit(best, rows)
+        XGB_LOG.append({**best, "멈춘 나무 수": self.m.best_iteration + 1,
+                        "안쪽 log loss": round(min(loss), 5), "학습 인원": len(rows)})
+        return self
+
+    def predict_proba(self, Xdf):
+        return self.m.predict_proba(Z[Xdf.index.to_numpy()])
+
+
+MODELS["D XGBoost(안쪽 선택)"] = TunedXGB
+if sys.argv[1:]:                                         # 일부만 돌린다. A 는 늘 함께
+    MODELS = {n: f for n, f in MODELS.items() if n == "A 현행" or n.startswith(tuple(sys.argv[1:]))}
 
 
 def fit(name, idx):
@@ -158,6 +202,12 @@ def bands(p, yy):
 # ── 출력 ─────────────────────────────────────────────────────────────────────
 pd.set_option("display.width", 200)
 print(f"대상 {len(y):,}명 · 양성 {int(y.sum()):,}명 · 조사구 {len(set(psu))}개\n")
+if XGB_LOG:
+    print("XGBoost 가 학습 자료 안에서 고른 설정 (교차검증 5겹, 그다음 2022년):")
+    print(pd.DataFrame(XGB_LOG).to_string())
+    if any(r["멈춘 나무 수"] >= 2000 for r in XGB_LOG):
+        print("  ※ 상한 2000 에 닿은 학습이 있다")
+    print()
 print("2022년 학습 모델의 굽힘점 (사람 수 기준):")
 for n, kv in knots.items():
     print(f"  {n}: {kv}")
