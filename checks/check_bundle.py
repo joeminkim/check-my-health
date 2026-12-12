@@ -77,6 +77,7 @@ chk("컴파일 캐시(.pyc)를 보내지 않는다", not [f for f in 올라감 i
 # public/ 이나 prep/ 에 파일이 하나 생기면 올라가는 수가 늘어도 통과한다.
 # 새 CSS·JS 를 추가할 때는 이 목록에도 같이 적는다. 적는 것을 잊으면 검산이 막는다.
 보낼것 = {"api/index.py", "prep/app_input.py", "prep/model.py", "prep/features.py",
+          "prep/store.py",
           "models/dm_risk_v1.onnx", "models/dm_risk_v1.json", "pyproject.toml",
           "public/index.html", ".python-version", "checks/check_deploy.py"}
 

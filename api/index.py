@@ -42,6 +42,7 @@ sys.path.insert(0, str(ROOT / "prep"))
 
 import app_input as A                                       # noqa: E402
 import model as M                                           # noqa: E402
+import store as S                                           # noqa: E402
 
 ONNX = ROOT / "models" / "dm_risk_v1.onnx"
 TOL = 1e-6                      # ONNX 는 float32 로 계산한다
@@ -140,16 +141,24 @@ async def predict(request: Request):
     if not isinstance(answers, dict):
         return JSONResponse(status_code=400, content={"error": "본문은 객체여야 한다"})
 
+    # 남기는 것은 **보낸 답 그대로 + 결과**다. IP 는 담지 않는다 — 요청 객체에서
+    # 꺼내지 않으면 애초에 들어올 수가 없다. 세션 번호(sid)는 화면이 만들어 보낸다.
+    sid = answers.get("sid")
+    적음 = {k: v for k, v in answers.items() if k != "sid"}
+
     try:
         row = A.to_model(answers)
     except A.적용대상아님 as e:
         # **확률을 넣지 않는다.** 되묻는 화면이 아니라 설명하는 화면을 보여야 한다.
+        S.기록("답", {"sid": sid, "결과": "적용대상아님", "이유": str(e), "답": 적음})
         return JSONResponse(status_code=422, content={"eligible": False, "reason": str(e),
                                           **_version()})
     except A.입력오류 as e:
+        S.기록("답", {"sid": sid, "결과": "입력오류", "이유": str(e), "답": 적음})
         return JSONResponse(status_code=400, content={"error": str(e)})
 
     p = float(M.onnx_predict(ONNX, row, STATE["meta"]["입력"])[0])
+    S.기록("답", {"sid": sid, "결과": "확률", "확률": round(p, 6), "답": 적음})
     return {"eligible": True, "probability": round(p, 6), **_version()}
 
 
