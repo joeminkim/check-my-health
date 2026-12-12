@@ -26,6 +26,7 @@ Python 상한 500 MB 안에 들지만, **덜 가져가면 cold start 가 짧고 
 """
 from __future__ import annotations
 
+import json
 import logging
 import re
 import sys
@@ -132,6 +133,39 @@ def 접속정보(request: Request) -> dict:
     return 밖
 
 
+칸 = ("age", "dm_dx", "sex", "pregnant", "height_cm", "weight_kg", "dm_family",
+     "htn_dx", "htn_med", "dyslip_dx", "dyslip_med", "smoked_ever", "smoking_now",
+     "drink_freq", "binge_freq")
+관문 = ("나이", "진단있음", "진단모름", "임신중", "임신모름", "체질량")
+자리 = 칸 + ("막힘", "확인", "결과")            # 떠남 이 가리킬 수 있는 곳
+
+상한 = 4096            # 설문 15칸은 실제로 300바이트쯤이다. 넉넉히 열 배 넘게 둔다
+
+
+async def 본문(request: Request):
+    """크기를 **읽기 전에** 막고, 그다음 JSON 으로 푼다.
+
+    `request.json()` 을 먼저 부르면 그 시점에 본문을 전부 메모리에 올린다 —
+    상한을 그 뒤에 검사하면 막는 역할을 못 한다. content-length 는 없을 수도
+    있으니(chunked) 받은 바이트 수도 다시 센다.
+
+    돌려주는 값은 (딕셔너리, 오류응답) 이고 둘 중 하나는 None 이다.
+    """
+    적힌크기 = request.headers.get("content-length")
+    if 적힌크기 and 적힌크기.isdigit() and int(적힌크기) > 상한:
+        return None, JSONResponse(status_code=413, content={"error": "본문이 너무 크다"})
+    raw = await request.body()
+    if len(raw) > 상한:
+        return None, JSONResponse(status_code=413, content={"error": "본문이 너무 크다"})
+    try:
+        몸 = json.loads(raw)
+    except Exception:                                        # noqa: BLE001
+        return None, JSONResponse(status_code=400, content={"error": "본문이 JSON 이 아니다"})
+    if not isinstance(몸, dict):
+        return None, JSONResponse(status_code=400, content={"error": "본문은 객체여야 한다"})
+    return 몸, None
+
+
 def _version() -> dict:
     m = STATE["meta"] or {}
     return {"모델": m.get("name"), "만든 날": m.get("만든 날"),
@@ -159,17 +193,22 @@ async def predict(request: Request):
     if not STATE["ready"]:
         return JSONResponse(status_code=503, content={"error": "모델이 준비되지 않았다",
                                           "why": STATE["why"]})
-    try:
-        answers = await request.json()
-    except Exception:                                        # noqa: BLE001
-        return JSONResponse(status_code=400, content={"error": "본문이 JSON 이 아니다"})
-    if not isinstance(answers, dict):
-        return JSONResponse(status_code=400, content={"error": "본문은 객체여야 한다"})
+    answers, 틀림 = await 본문(request)
+    if 틀림:
+        return 틀림
 
-    # 남기는 것은 **보낸 답 그대로 + 결과**다. IP 는 담지 않는다 — 요청 객체에서
-    # 꺼내지 않으면 애초에 들어올 수가 없다. 세션 번호(sid)는 화면이 만들어 보낸다.
+    # 남기는 것은 **설문 칸에 있는 답 + 결과 + 접속 정보**다. 접속 정보(IP·위치·
+    # 기기)는 사용자 결정으로 담는다 — 5ca6665.
+    #
+    # `칸` 으로 거르는 이유: 예전에는 받은 것을 그대로 남겼다. 설문에 없는 키도,
+    # 거절한 요청도 전부 저장돼서 **누구나 큰 덩어리를 보내 저장소를 채울 수**
+    # 있었다. 크기 상한(본문)과 키 목록(칸) 둘 다 필요하다 — 상한만 두면 4KB씩
+    # 아무 키나 쌓이고, 목록만 두면 `age` 에 4MB 를 담아 보낼 수 있다.
     sid = answers.get("sid")
-    적음 = {k: v for k, v in answers.items() if k != "sid"}
+    적음 = {k: v for k, v in answers.items() if k in 칸}
+    버린수 = len(answers) - len(적음) - (1 if "sid" in answers else 0)
+    if 버린수 > 0:
+        적음["버린칸수"] = 버린수            # 내용은 안 남긴다. 수만 남긴다
     접속 = 접속정보(request)
 
     try:
@@ -208,11 +247,6 @@ async def predict(request: Request):
 #
 # 막힘을 플래그가 아니라 **줄로** 남기는 이유는, 플래그로는 "고쳐서 또 막혔다"
 # 를 셀 수 없기 때문이다. 줄로 남기면 sid 로 묶어서 세면 된다.
-칸 = ("age", "dm_dx", "sex", "pregnant", "height_cm", "weight_kg", "dm_family",
-     "htn_dx", "htn_med", "dyslip_dx", "dyslip_med", "smoked_ever", "smoking_now",
-     "drink_freq", "binge_freq")
-관문 = ("나이", "진단있음", "진단모름", "임신중", "임신모름", "체질량")
-자리 = 칸 + ("막힘", "확인", "결과")            # 떠남 이 가리킬 수 있는 곳
 
 
 @app.post("/api/event")
@@ -226,12 +260,9 @@ async def event(request: Request):
     목록에 없는 것을 400 으로 되돌리는 이유: 조용히 받아주면 화면 쪽 오타를
     영원히 모른 채 **빈 통계를 모으게** 된다. 검산이 실패할 수 있어야 한다.
     """
-    try:
-        몸 = await request.json()
-    except Exception:
-        return JSONResponse(status_code=400, content={"error": "JSON 이 아니다"})
-    if not isinstance(몸, dict):
-        return JSONResponse(status_code=400, content={"error": "객체가 아니다"})
+    몸, 틀림 = await 본문(request)
+    if 틀림:
+        return 틀림
 
     sid = 몸.get("sid")
     if not isinstance(sid, str) or not re.fullmatch(r"[A-Za-z0-9-]{1,36}", sid):

@@ -193,5 +193,40 @@ with TestClient(api.app, raise_server_exceptions=False) as c:
     api._warm()
     chk("되돌리면 다시 ready=True", api.STATE["ready"] is True)
 
+# ── 저장소를 채우지 못하게 막나 ──────────────────────────────────────────
+# 예전에는 받은 것을 그대로 남겼다 — 설문에 없는 키도, 거절한 요청도. 누구나
+# 큰 덩어리를 보내 저장소를 채울 수 있었다. 상한과 키 목록 **둘 다** 본다.
+print("\n[저장소를 채우지 못하게]")
+남긴것 = []
+원래기록 = api.S.기록
+api.S.기록 = lambda 종류, 내용: (남긴것.append((종류, 내용)), "시험")[1]
+
+for 길 in ("/api/predict", "/api/event"):
+    큰것 = {"sid": "s1", "무엇": "시작", "쓰레기": "x" * 5000}
+    r = c.post(길, json=큰것)
+    chk(f"{길} 가 큰 본문을 막는다", r.status_code == 413, f"({r.status_code})")
+    몸 = ('{"sid":"s1","무엇":"시작","x":"' + "y" * 5000 + '"}').encode()
+    r = c.post(길, content=iter([몸]),                             # content-length 없이
+               headers={"Content-Type": "application/json"})
+    chk(f"{길} 가 길이 머리 없이도 막는다", r.status_code == 413, f"({r.status_code})")
+chk("막은 것은 남기지 않았다", not 남긴것, f"({len(남긴것)}줄)")
+
+남긴것.clear()
+섞인것 = {**정상, "sid": "s2", "몰래": "aaa", "x-forwarded-for": "1.2.3.4", "주민번호": "900101"}
+r = c.post("/api/predict", json=섞인것)
+chk("설문 칸이 섞여 있어도 예측은 된다", r.status_code == 200, f"({r.status_code})")
+남은답 = 남긴것[-1][1]["답"] if 남긴것 else {}
+샌키 = [k for k in ("몰래", "x-forwarded-for", "주민번호") if k in 남은답]
+chk("설문에 없는 키는 저장하지 않는다", not 샌키, f"(샜다: {샌키})" if 샌키 else "")
+chk("버린 칸은 수만 남긴다", 남은답.get("버린칸수") == 3, f"({남은답.get('버린칸수')})")
+샌값 = [v for v in ("aaa", "1.2.3.4", "900101") if v in str(남긴것[-1][1])]
+chk("버린 칸의 값이 어디에도 없다", not 샌값, f"(샜다: {샌값})" if 샌값 else "")
+
+남긴것.clear()
+r = c.post("/api/predict", json={**정상, "sid": "s3"})
+chk("설문 칸만 보내면 버린칸수가 없다",
+    "버린칸수" not in 남긴것[-1][1]["답"], f"({남긴것[-1][1]['답'].get('버린칸수')})")
+api.S.기록 = 원래기록
+
 print(f"\n{ok}/{ok + bad} 통과")
 sys.exit(1 if bad else 0)

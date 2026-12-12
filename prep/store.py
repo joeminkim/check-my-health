@@ -71,7 +71,13 @@ def 기록(종류: str, 내용: dict) -> str:
         return "upstash"
     if _파일(종류, 줄):
         return "file"
-    print(f"[기록:{종류}] {줄}", flush=True)     # 마지막 수단 — 1시간만 남는다
+    # 마지막 수단. **내용은 버리고 실패한 사실만 찍는다.**
+    #
+    # 예전에는 줄을 통째로 찍었다. Vercel 은 파일 쓰기가 안 되므로 Upstash 가
+    # 실패하면 **바로 여기로 온다** — 답·IP·좌표가 실행 로그에 그대로 남는다.
+    # 그 로그는 내보내기에도 안 잡히니 쓸 수도 없다. 쓸 수 없는 곳에 민감한
+    # 내용만 퍼뜨리는 셈이다. 그 한 건을 잃는 쪽이 낫다.
+    print(f"[기록실패:{종류}] sid={내용.get('sid')} — 저장 못 함, 내용 버림", flush=True)
     return "log"
 
 
@@ -172,6 +178,19 @@ if __name__ == "__main__":
     원래, globals()["_파일"] = _파일, lambda *a: False
     원래업, globals()["_업스태시"] = _업스태시, lambda *a: False
     chk("둘 다 막혀도 터지지 않는다", 기록(종류, {"값": 3}) == "log")
+
+    # **마지막 수단이 내용을 흘리지 않나.** Vercel 에서는 파일이 막히므로 실제
+    # 운영에서 여기로 온다. 찍은 줄에 답·IP 가 들어가면 실행 로그로 퍼진다.
+    import io, contextlib
+    통 = io.StringIO()
+    with contextlib.redirect_stdout(통):
+        기록(종류, {"sid": "s9", "답": {"age": 52, "weight_kg": 74.5},
+                  "접속": {"ip": "203.0.113.9", "city": "Seoul", "latitude": "37.56"}})
+    찍힌것 = 통.getvalue()
+    샌것 = [v for v in ("52", "74.5", "203.0.113.9", "Seoul", "37.56", "age") if v in 찍힌것]
+    chk("마지막 수단이 답·IP·위치를 안 찍는다", not 샌것, f"(샜다: {샌것})" if 샌것 else "")
+    chk("실패한 사실과 sid 는 찍는다", "기록실패" in 찍힌것 and "s9" in 찍힌것)
+
     globals()["_파일"], globals()["_업스태시"] = 원래, 원래업
 
     기록(종류, {"값": 4, "답": {"age": 52, "sex": "남"}, "입력": {"bmi": 26.37}})
