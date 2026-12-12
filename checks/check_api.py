@@ -30,6 +30,16 @@ def chk(label, cond, note=""):
 # ── 1. import 발자국 — 다른 것을 import 하기 전에 본다 ──────────────────
 import api.index as api                                      # noqa: E402
 
+# 저장은 **요청을 하나라도 보내기 전에** 가로챈다. 예전에는 아래 [저장소를 채우지
+# 못하게] 절에서야 바꿔서, 그 앞의 예측 요청들이 진짜로 남았다 — 운영 열쇠가 걸린
+# 셸이면 Upstash 에, 아니면 data/log 에. 시험 줄이 실제 기록에 섞이면 읽을 때
+# 가려낼 표시가 없다. 아래쪽 쓰기 함수 둘은 덫이다: 이 가로채기가 빠지면 맨 끝
+# 검사가 실패한다.
+남긴것, 샌저장 = [], []
+api.S.기록 = lambda 종류, 내용: (남긴것.append((종류, 내용)), "시험")[1]
+api.S._업스태시 = lambda 열쇠, 줄: (샌저장.append(열쇠), False)[1]
+api.S._파일 = lambda 열쇠, 줄: (샌저장.append(열쇠), False)[1]
+
 print("[배포에 가서는 안 되는 것]")
 새어든것 = sorted({m for m in sys.modules if m.split(".")[0] in ("sklearn", "scipy", "data")})
 chk("sklearn·scipy·data 가 안 올라왔다", not 새어든것, f"({새어든것})" if 새어든것 else "")
@@ -197,9 +207,7 @@ with TestClient(api.app, raise_server_exceptions=False) as c:
 # 예전에는 받은 것을 그대로 남겼다 — 설문에 없는 키도, 거절한 요청도. 누구나
 # 큰 덩어리를 보내 저장소를 채울 수 있었다. 상한과 키 목록 **둘 다** 본다.
 print("\n[저장소를 채우지 못하게]")
-남긴것 = []
-원래기록 = api.S.기록
-api.S.기록 = lambda 종류, 내용: (남긴것.append((종류, 내용)), "시험")[1]
+남긴것.clear()
 
 for 길 in ("/api/predict", "/api/event"):
     큰것 = {"sid": "s1", "무엇": "시작", "쓰레기": "x" * 5000}
@@ -226,7 +234,9 @@ chk("버린 칸의 값이 어디에도 없다", not 샌값, f"(샜다: {샌값})
 r = c.post("/api/predict", json={**정상, "sid": "s3"})
 chk("설문 칸만 보내면 버린칸수가 없다",
     "버린칸수" not in 남긴것[-1][1]["답"], f"({남긴것[-1][1]['답'].get('버린칸수')})")
-api.S.기록 = 원래기록
+
+print("\n[검산이 실제 기록을 더럽히지 않는다]")
+chk("Upstash·data/log 에 한 줄도 가지 않았다", not 샌저장, f"({샌저장})" if 샌저장 else "")
 
 print(f"\n{ok}/{ok + bad} 통과")
 sys.exit(1 if bad else 0)

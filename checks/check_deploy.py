@@ -25,38 +25,53 @@ def chk(label, cond, note=""):
 # ── 배포에 없는 것을 막는다. import 보다 먼저 걸어야 한다 ────────────────
 막을것 = {"sklearn", "scipy", "joblib", "data"}
 
+def 막나(name: str) -> bool:
+    # `prep/data.py` 는 `data` 로도 `prep.data` 로도 import 된다. 앞 이름만 보면
+    # 두 번째 길을 놓친다.
+    return name.split(".")[0] in 막을것 or name.startswith("prep.data")
+
 class 차단(importlib.abc.MetaPathFinder):
     def find_spec(self, name, path=None, target=None):
-        if name.split(".")[0] in 막을것:
+        if 막나(name):
             raise ImportError(f"배포 환경에 없는 모듈이다: {name} "
                               f"(api/requirements.txt 에 없다)")
         return None
 
 sys.meta_path.insert(0, 차단())
 for m in list(sys.modules):
-    if m.split(".")[0] in 막을것:
+    if 막나(m):
         del sys.modules[m]
 
 print("[배포 번들만으로 돈다]")
 # **차단이 실제로 걸렸는지 먼저 본다.** 안 걸렸으면 아래 전부가 개발 환경에서
 # 그냥 돌아간 것이고, 이 파일은 실패할 수 없는 검산이 된다 — D-049 §6.
+#
+# 경로를 **먼저** 열고 본다. 경로가 닫혀 있으면 `data`·`prep.data` 는 차단과
+# 상관없이 "못 찾음" 으로 실패해서, 차단이 빠져도 이 검사가 통과했다. 그래서
+# 실패 이유가 **우리 차단**인지까지 본다.
+sys.path.insert(0, str(ROOT)); sys.path.insert(0, str(ROOT / "prep"))
+막아야할것 = sorted(막을것) + ["prep.data"]
 막힌것 = []
-for m in sorted(막을것):
+for m in 막아야할것:
     try:
         __import__(m)
-    except ImportError:
-        막힌것.append(m)
-chk("차단이 실제로 걸렸다", 막힌것 == sorted(막을것),
-    f"(막힌 것 {막힌것} / 막아야 할 것 {sorted(막을것)})")
-if 막힌것 != sorted(막을것):
+    except ImportError as e:
+        if "배포 환경에 없는 모듈" in str(e):
+            막힌것.append(m)
+chk("차단이 실제로 걸렸다", 막힌것 == 막아야할것,
+    f"(막힌 것 {막힌것} / 막아야 할 것 {막아야할것})")
+if 막힌것 != 막아야할것:
     raise SystemExit("차단이 안 걸렸다 — 아래 검사는 아무것도 증명하지 못한다")
 
-sys.path.insert(0, str(ROOT)); sys.path.insert(0, str(ROOT / "prep"))
 try:
     import api.index as api
     chk("api.index 이 import 된다", True)
 except ImportError as e:
     chk("api.index 이 import 된다", False, f"({e})"); raise SystemExit(1)
+
+# 아래 HTTP 검사는 예측 요청을 보낸다. 저장을 가로채지 않으면 운영 열쇠가 걸린
+# 셸에서 시험 줄이 Upstash 에 남는다 (없으면 data/log 에).
+api.S.기록 = lambda 종류, 내용: "시험"
 
 정상 = dict(age=52, sex="남", height_cm=172.0, weight_kg=78.0, dm_dx="없다",
             dm_family="없다", smoked_ever="있다", smoking_now="매일",
