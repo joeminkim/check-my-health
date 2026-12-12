@@ -156,15 +156,30 @@ chk("화면이 흡연 모름에 값을 채워 넣는다",
 for 관문, 칸 in [("나이", '"age"'), ("체질량지수", '"height_cm","weight_kg"')]:
     chk(f"{관문} 관문이 고칠 칸을 내놓는다", f"fix:[{칸}]" in HTML.replace(", ", ","))
 
-# ── ④ 기준선 표 ──────────────────────────────────────────────────────
-cells = re.findall(r"\[(\d+),\s*(\d+)\]", HTML.split("const BASE")[1].split("};")[0])
-pos = sum(int(a) for a, _ in cells)
-tot = sum(int(b) for _, b in cells)
-chk("기준선 표가 12칸이다", len(cells) == 12, f"{len(cells)}칸")
-chk("기준선 표 인원 합이 학습 표본과 같다", tot == 9124, f"{tot:,}명")
-chk("기준선 표 양성 합이 학습 표본과 같다", pos == 1210, f"{pos:,}명")
-chk("기준선을 비율이 아니라 사람 수로 적었다", "/ n * 100" in HTML,
-    "퍼센트를 적어 넣으면 센 것과 어긋날 수 있다")
+# ── ④ 결과 화면: 비교 문장은 없고, 눌러서 묻는 것이 서버와 맞는지 ──────
+# 같은 나이·성별 **전체**의 관측 양성률을 옆에 놓던 줄을 뺐다. 위험요인이
+# 많은 사람이 "28.4%, 평균 25.2%" 를 보고 안심해서다. 되살아나면 알아야 한다.
+# 찾는 것은 **코드**다. 주석에 적힌 이름까지 걸리면 "지웠다" 고 적은 글이
+# 검산을 깨뜨린다 — 실제로 한 번 깨뜨렸다.
+for 흔적, 뭐 in [("const BASE", "기준선 표"), ("const bandName", "나이 칸 이름"),
+                 ('class="base"', "비교 문단"), (".base{", "비교 문단 CSS")]:
+    chk(f"{뭐}가 되살아나지 않았다", 흔적 not in HTML,
+        "비교를 되살리려면 archive/진행상황_2026-12-12.md 18절을 먼저 읽어라")
+
+chk("사람 수를 소수점으로 세지 않는다", "Math.round(결과p * 100)" in HTML,
+    '"약 28.4명" 이 아니라 "약 28명"')
+
+# 눌러서 묻는 것 — 왼쪽 값이 서버로 간다. 서버 목록과 **같아야** 한다.
+물음화면 = re.findall(r'^\s*\["([^"]+)",\s*"', HTML.split("const QA = [")[1].split("\n];")[0],
+                     re.M)
+sys.path.insert(0, str(ROOT))
+from api.index import 물음 as 물음서버                        # noqa: E402
+
+chk("눌러서 묻는 것이 셋이다", len(물음화면) == 3, f"{물음화면}")
+chk("화면의 물음 값이 서버 허용 목록과 같다", 물음화면 == list(물음서버),
+    f"화면 {물음화면} · 서버 {list(물음서버)}")
+chk("물음 답을 미리 그려 두고 숨긴다", 'id="qa-opts"' in HTML and "hidden" in HTML,
+    "누를 때마다 innerHTML 에 글을 넣지 않는다")
 
 print(f"\n{ok}/{ok + bad} 통과")
 sys.exit(1 if bad else 0)

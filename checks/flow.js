@@ -56,9 +56,16 @@ globalThis.AbortController = class { constructor() { this.signal = {}; } abort()
 
 // ── 화면 코드를 꺼내 돌린다 ─────────────────────────────────────────────
 const 코드 = HTML.split("<script>")[1].split("</script>")[0];
-const 꺼낼것 = ["put", "edit", "gate", "A", "nextQ", "answered", "Q", "SID", "result"];
+const 꺼낼것 = ["put", "edit", "gate", "A", "nextQ", "answered", "Q", "SID", "result",
+                "QA", "물음"];
 eval(코드 + `\n;globalThis.내보냄 = {${꺼낼것.join(",")}};`);
-const { put, edit, A, nextQ, Q } = globalThis.내보냄;
+const { put, edit, A, nextQ, Q, QA, 물음 } = globalThis.내보냄;
+
+/* 눌러서 묻는 버튼을 흉내 낸다. 기본 stub 은 querySelectorAll 이 빈 배열이라
+   bind() 가 버튼을 못 찾고, 그러면 **누르는 길이 시험에 없다.** 같은 배열을
+   계속 돌려주므로 bind() 가 onclick 을 여기에 꽂아 준다. */
+const 가짜버튼 = QA.map(([id]) => ({ dataset: { ask: id }, hidden: false, onclick: null }));
+칸들["ask"].querySelectorAll = sel => sel === "[data-ask]" ? 가짜버튼 : [];
 
 const 일 = () => 보낸것.filter(x => x.길 === "/api/event").map(x => x.몸);
 const 마지막 = () => 일().slice(-1)[0];
@@ -146,6 +153,36 @@ const 보기 = ["받아볼생각", "아니오", "이미예정"];
 chk("화면이 의향 보기 셋을 모두 갖고 있다",
     보기.every(v => HTML.includes(`"${v}"`)), `(${보기.filter(v => HTML.includes(`"${v}"`))})`);
 
+// ── ③-3 눌러서 묻기 ───────────────────────────────────────────────────
+console.log("\n[물음]");
+chk("결과를 보기 전에는 물음이 안 나간다",
+    일().filter(x => x.무엇 === "물음").length === 0);
+
+const 첫버튼 = 가짜버튼[0];
+chk("bind() 가 물음 버튼에 onclick 을 꽂았다", typeof 첫버튼.onclick === "function");
+첫버튼.onclick(); 뜸흘리기();
+const 물 = 일().filter(x => x.무엇 === "물음");
+chk("누르면 물음이 한 번 나간다", 물.length === 1, `(${물.length}줄)`);
+chk("물음이 어느 것인지 싣는다", 물[0]?.어디 === QA[0][0], `(${물[0]?.어디})`);
+chk("누른 버튼은 숨는다", 첫버튼.hidden === true);
+chk("답을 보이게 한다", 칸들["qa-" + QA[0][0]]?.hidden === false,
+    `(${칸들["qa-" + QA[0][0]]?.hidden})`);
+
+/* 같은 것을 두 번 눌러도 두 번 안 나간다. 화면에서는 버튼이 숨으니 못 누르지만,
+   숨은 버튼을 누를 길(개발자도구·접근성 도구)이 있어서 코드가 막아야 한다. */
+첫버튼.onclick(); 뜸흘리기();
+chk("같은 것을 두 번 눌러도 한 번만 나간다",
+    일().filter(x => x.무엇 === "물음").length === 1,
+    `(${일().filter(x => x.무엇 === "물음").length}줄)`);
+
+가짜버튼[1].onclick(); 가짜버튼[2].onclick(); 뜸흘리기();
+chk("셋을 다 누르면 셋 다 나간다",
+    일().filter(x => x.무엇 === "물음").length === 3);
+chk("셋을 다 누르면 버튼 묶음이 숨는다", 칸들["qa-opts"]?.hidden === true,
+    `(${칸들["qa-opts"]?.hidden})`);
+chk("물음 목록이 누른 것 셋뿐이다", 물음.length === 3 && 물음.every(id => QA.some(q => q[0] === id)),
+    `(${물음})`);
+
 console.log("\n[보낸 이름이 서버 목록 안에 있나]");
 const 칸 = Q.map(q => q.id);
 const 관문 = ["나이", "진단있음", "진단모름", "임신중", "임신모름", "체질량"];
@@ -153,6 +190,7 @@ const 어긴것 = 일().filter(x =>
   x.무엇 === "막힘" ? !관문.includes(x.어디)
   : x.무엇 === "떠남" ? !(칸.includes(x.어디) || ["막힘", "확인", "결과"].includes(x.어디))
   : x.무엇 === "의향" ? !["받아볼생각", "아니오", "이미예정"].includes(x.어디)
+  : x.무엇 === "물음" ? !QA.some(q => q[0] === x.어디)
   : x.어디 !== undefined);          // 시작·열림·마침은 자리가 없어야 한다
 chk("보낸 줄 전부가 서버 목록 안이다", 어긴것.length === 0,
     어긴것.length ? `(${JSON.stringify(어긴것[0])})` : `(${일().length}줄)`);
