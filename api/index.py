@@ -158,7 +158,13 @@ async def predict(request: Request):
         return JSONResponse(status_code=400, content={"error": str(e)})
 
     p = float(M.onnx_predict(ONNX, row, STATE["meta"]["입력"])[0])
-    S.기록("답", {"sid": sid, "결과": "확률", "확률": round(p, 6), "답": 적음})
+    # **모델에 실제로 들어간 11칸도 남긴다.** 답만 남기면 "왜 이 숫자가 나왔나" 를
+    # 나중에 보려면 변환을 다시 돌려야 하고, 그때 변환 코드가 바뀌어 있으면 그 사람이
+    # 받은 숫자를 재현할 수 없다. NaN 은 JSON 에 넣을 수 없어 None 으로 바꾼다.
+    들어간값 = {k: (None if pd.isna(v) else float(v)) for k, v in row.iloc[0].items()}
+    S.기록("답", {"sid": sid, "결과": "확률", "확률": round(p, 6),
+                "답": 적음, "입력": 들어간값,
+                "모델": STATE["meta"].get("name"), "모델날짜": STATE["meta"].get("만든 날")})
     return {"eligible": True, "probability": round(p, 6), **_version()}
 
 

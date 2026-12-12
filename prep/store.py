@@ -76,13 +76,16 @@ def 기록(종류: str, 내용: dict) -> str:
 
 
 def 읽기(종류: str, 몇개: int = 50) -> list[dict]:
-    """최근 것부터 꺼낸다. Upstash 가 있으면 거기서, 없으면 파일에서."""
+    """최근 것부터 꺼낸다. Upstash 가 있으면 거기서, 없으면 파일에서.
+
+    `몇개=-1` 이면 전부. 내보낼 때 쓴다.
+    """
     url = os.environ.get("KV_REST_API_URL") or os.environ.get("UPSTASH_REDIS_REST_URL")
     tok = os.environ.get("KV_REST_API_TOKEN") or os.environ.get("UPSTASH_REDIS_REST_TOKEN")
     if url and tok:
         요청 = urllib.request.Request(
             url.rstrip("/"),
-            data=json.dumps(["LRANGE", 종류, 0, 몇개 - 1]).encode(),
+            data=json.dumps(["LRANGE", 종류, 0, -1 if 몇개 < 0 else 몇개 - 1]).encode(),
             headers={"Authorization": f"Bearer {tok}", "Content-Type": "application/json"},
             method="POST")
         with urllib.request.urlopen(요청, timeout=보낼시간) as r:
@@ -91,10 +94,60 @@ def 읽기(종류: str, 몇개: int = 50) -> list[dict]:
     if not p.exists():
         return []
     줄들 = p.read_text(encoding="utf-8").splitlines()
-    return [json.loads(x) for x in reversed(줄들[-몇개:])]
+    return [json.loads(x) for x in reversed(줄들 if 몇개 < 0 else 줄들[-몇개:])]
+
+
+def 납작하게(d: dict) -> dict:
+    """한 겹 펼친다 — `답`·`입력` 안의 칸을 `답.age` 처럼 올린다. 표로 뽑으려고."""
+    밖 = {}
+    for k, v in d.items():
+        if isinstance(v, dict):
+            밖.update({f"{k}.{k2}": v2 for k2, v2 in v.items()})
+        else:
+            밖[k] = v
+    return 밖
+
+
+def 내보내기(종류: str, 꼴: str = "jsonl") -> str:
+    """전부 뽑아 글자로 돌려준다. `jsonl` 은 원본 그대로, `csv` 는 한 겹 펼쳐서.
+
+    **저장소가 무엇이든 같은 명령으로 뽑는다** — Upstash 든 파일이든 `읽기()` 가
+    가린다. 그래서 다른 저장소로 옮기더라도 뽑는 방법은 바뀌지 않는다.
+    """
+    줄들 = 읽기(종류, -1)
+    if 꼴 == "jsonl":
+        return "\n".join(json.dumps(d, ensure_ascii=False) for d in 줄들)
+    if 꼴 == "csv":
+        import csv
+        import io
+        납작 = [납작하게(d) for d in 줄들]
+        # 읽는 사람 순서로 둔다. 가나다순으로 두면 "값,때,종류…" 가 되어
+        # 첫 칸이 무엇인지 매번 확인해야 한다.
+        먼저 = ["때", "종류", "sid", "결과", "확률", "이유", "모델", "모델날짜"]
+        있는칸 = {k for d in 납작 for k in d}
+        칸 = [k for k in 먼저 if k in 있는칸] + sorted(
+            있는칸 - set(먼저), key=lambda k: (k.count("."), k))
+        밖 = io.StringIO()
+        w = csv.DictWriter(밖, fieldnames=칸, extrasaction="ignore")
+        w.writeheader()
+        w.writerows(납작)
+        return 밖.getvalue().rstrip("\n")
+    raise ValueError(f"모르는 꼴: {꼴} — jsonl 이나 csv")
 
 
 if __name__ == "__main__":
+    # 뽑기:  python3 prep/store.py dump 답          원본 JSONL
+    #        python3 prep/store.py dump 답 csv      표로
+    if len(sys.argv) > 2 and sys.argv[1] == "dump":
+        print(내보내기(sys.argv[2], sys.argv[3] if len(sys.argv) > 3 else "jsonl"))
+        sys.exit(0)
+
+    # **파일 길로 돌린다.** 환경변수가 있으면 자체검산이 Upstash 에 쓰레기를 쌓고
+    # 그걸 지우지 않는다 — LPUSH/LRANGE 만 쓰기로 했으니 지울 수단도 없다.
+    for 칸 in ("KV_REST_API_URL", "KV_REST_API_TOKEN",
+               "UPSTASH_REDIS_REST_URL", "UPSTASH_REDIS_REST_TOKEN"):
+        os.environ.pop(칸, None)
+
     ok = bad = 0
 
     def chk(label, cond, note=""):
@@ -120,6 +173,18 @@ if __name__ == "__main__":
     원래업, globals()["_업스태시"] = _업스태시, lambda *a: False
     chk("둘 다 막혀도 터지지 않는다", 기록(종류, {"값": 3}) == "log")
     globals()["_파일"], globals()["_업스태시"] = 원래, 원래업
+
+    기록(종류, {"값": 4, "답": {"age": 52, "sex": "남"}, "입력": {"bmi": 26.37}})
+    j, c = 내보내기(종류, "jsonl"), 내보내기(종류, "csv")
+    chk("jsonl 로 전부 뽑힌다", len(j.splitlines()) == 3, f"{len(j.splitlines())}줄")
+    chk("csv 에 머리줄이 붙는다", c.splitlines()[0].startswith("때,"))
+    chk("csv 가 속칸을 펼친다", "답.age" in c and "입력.bmi" in c)
+    chk("csv 줄 수가 맞다", len(c.splitlines()) == 4, f"{len(c.splitlines())}줄")
+    try:
+        내보내기(종류, "xml")
+        chk("모르는 꼴을 막는다", False, "안 막았다")
+    except ValueError:
+        chk("모르는 꼴을 막는다", True)
 
     (파일자리 / f"{종류}.jsonl").unlink(missing_ok=True)
     print(f"\n{ok}/{ok + bad} 통과")
