@@ -102,12 +102,20 @@ def xgb_fit(cfg, rows, stop="auc"):
     return m.fit(Z[rows[a]], y[rows[a]], eval_set=[(Z[rows[b]], y[rows[b]])], verbose=False)
 
 
+def xgb_refit(cfg, rows, n_trees):
+    """조기 종료로 정한 나무 수 그대로, 학습 자료 **전체**로 다시 학습한다 (D1F)."""
+    import xgboost as xgb
+    return xgb.XGBClassifier(n_estimators=n_trees, learning_rate=0.05, random_state=SEED,
+                             **cfg).fit(Z[rows], y[rows])
+
+
 class TunedXGB:
     """12가지 중 하나를 **학습 자료 안에서만** 고른다 (조사구 3겹, 평균 log loss).
-    stop 은 조기 종료 기준 — D 는 auc, D1 은 logloss."""
+    stop 은 조기 종료 기준 — D 는 auc, D1 은 logloss.
+    refit=True 면 정한 나무 수로 학습 자료 전체를 다시 학습한다 (D1F)."""
 
-    def __init__(self, stop="auc"):
-        self.stop = stop
+    def __init__(self, stop="auc", refit=False):
+        self.stop, self.refit = stop, refit
 
     def fit(self, Xdf, _y):
         rows = Xdf.index.to_numpy()                      # Xp 는 0..n-1 번호다
@@ -117,7 +125,10 @@ class TunedXGB:
                          for tr, te in inner]) for c in GRID]
         best = GRID[int(np.argmin(loss))]                # 같으면 앞의 것 = 단순한 쪽
         self.m = xgb_fit(best, rows, self.stop)
-        XGB_LOG.append({"멈춤 기준": self.stop, **best, "멈춘 나무 수": self.m.best_iteration + 1,
+        n_trees = self.m.best_iteration + 1
+        if self.refit:
+            self.m = xgb_refit(best, rows, n_trees)
+        XGB_LOG.append({"멈춤 기준": self.stop, "전체 재학습": self.refit, **best, "멈춘 나무 수": n_trees,
                         "안쪽 log loss": round(min(loss), 5), "학습 인원": len(rows)})
         return self
 
@@ -127,6 +138,7 @@ class TunedXGB:
 
 MODELS["D XGBoost(안쪽 선택)"] = TunedXGB
 MODELS["D1 XGBoost(멈춤 logloss)"] = lambda: TunedXGB("logloss")
+MODELS["D1F XGBoost(멈춤 logloss·전체 재학습)"] = lambda: TunedXGB("logloss", refit=True)
 CURVE = "--curve" in sys.argv
 PICK = tuple(a for a in sys.argv[1:] if not a.startswith("--"))
 if PICK:                                                 # 일부만 돌린다. A 는 늘 함께
