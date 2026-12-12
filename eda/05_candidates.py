@@ -93,27 +93,31 @@ GRID = [dict(max_depth=d, min_child_weight=w, subsample=s)
 XGB_LOG = []
 
 
-def xgb_fit(cfg, rows):
-    """조기 종료 — 학습 자료에서 조사구 15% 를 떼어 그 AUROC 로 멈춘다."""
+def xgb_fit(cfg, rows, stop="auc"):
+    """조기 종료 — 학습 자료에서 조사구 15% 를 떼어 그 `stop` 점수(auc 또는 logloss)로 멈춘다."""
     import xgboost as xgb
     a, b = next(GroupShuffleSplit(1, test_size=0.15, random_state=SEED).split(rows, groups=psu[rows]))
     m = xgb.XGBClassifier(n_estimators=2000, learning_rate=0.05, early_stopping_rounds=50,
-                          eval_metric="auc", random_state=SEED, **cfg)
+                          eval_metric=stop, random_state=SEED, **cfg)
     return m.fit(Z[rows[a]], y[rows[a]], eval_set=[(Z[rows[b]], y[rows[b]])], verbose=False)
 
 
 class TunedXGB:
-    """12가지 중 하나를 **학습 자료 안에서만** 고른다 (조사구 3겹, 평균 log loss)."""
+    """12가지 중 하나를 **학습 자료 안에서만** 고른다 (조사구 3겹, 평균 log loss).
+    stop 은 조기 종료 기준 — D 는 auc, D1 은 logloss."""
+
+    def __init__(self, stop="auc"):
+        self.stop = stop
 
     def fit(self, Xdf, _y):
         rows = Xdf.index.to_numpy()                      # Xp 는 0..n-1 번호다
         inner = list(StratifiedGroupKFold(3, shuffle=True, random_state=SEED)
                      .split(rows, strata[rows], psu[rows]))
-        loss = [np.mean([log_loss(y[rows[te]], xgb_fit(c, rows[tr]).predict_proba(Z[rows[te]])[:, 1])
+        loss = [np.mean([log_loss(y[rows[te]], xgb_fit(c, rows[tr], self.stop).predict_proba(Z[rows[te]])[:, 1])
                          for tr, te in inner]) for c in GRID]
         best = GRID[int(np.argmin(loss))]                # 같으면 앞의 것 = 단순한 쪽
-        self.m = xgb_fit(best, rows)
-        XGB_LOG.append({**best, "멈춘 나무 수": self.m.best_iteration + 1,
+        self.m = xgb_fit(best, rows, self.stop)
+        XGB_LOG.append({"멈춤 기준": self.stop, **best, "멈춘 나무 수": self.m.best_iteration + 1,
                         "안쪽 log loss": round(min(loss), 5), "학습 인원": len(rows)})
         return self
 
@@ -122,6 +126,7 @@ class TunedXGB:
 
 
 MODELS["D XGBoost(안쪽 선택)"] = TunedXGB
+MODELS["D1 XGBoost(멈춤 logloss)"] = lambda: TunedXGB("logloss")
 CURVE = "--curve" in sys.argv
 PICK = tuple(a for a in sys.argv[1:] if not a.startswith("--"))
 if PICK:                                                 # 일부만 돌린다. A 는 늘 함께
