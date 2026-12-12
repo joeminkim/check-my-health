@@ -1,4 +1,4 @@
-"""후보 모델 비교 — 1단계: 스플라인 로지스틱 (B3, B5) 대 현행 모델 (A).
+"""후보 모델 비교 — 현행 모델 (A) 대 스플라인 로지스틱 (B3, B5) · EBM 6가지 (C).
 
 규칙은 결과를 보기 전에 적었다: archive/모델비교_사전기록_2026-12-12.md
   · 주지표 AUROC. 교차검증과 2022→2023 **둘 다에서** 차이의 95% 구간 하한이 0 을 넘어야 교체.
@@ -8,6 +8,8 @@
 자료는 2022–2023년뿐이다 (prep/data.py 가 hn22·hn23 만 읽는다). 2024년은 열지 않는다.
 
 실행:  python3 eda/05_candidates.py
+      EBM 은 `interpret` 가 필요하다. 프로젝트 환경에는 없어서, 2026-12-12 실행은
+      interpret-core 0.7.8 을 깐 별도 환경(sklearn 1.9.1·numpy 2.4.6·pandas 3.0.5 로 맞춤)에서 했다.
 """
 import sys
 from pathlib import Path
@@ -63,12 +65,22 @@ def spline(k):
         ("모델", LogisticRegression(max_iter=2000))])
 
 
+def ebm(inter, bins):
+    from interpret.glassbox import ExplainableBoostingClassifier
+    types = ["continuous" if c in M.CONT else "nominal" for c in M.ELEVEN]   # Xp 의 열 순서
+    return ExplainableBoostingClassifier(feature_types=types, interactions=inter,
+                                         max_bins=bins, random_state=0)
+
+
 MODELS = {"A 현행": M.make, "B3 스플라인(3)": lambda: spline(3), "B5 스플라인(5)": lambda: spline(5)}
+for i in (0, 3, 10):                       # 사전 기록의 순서 = 단순한 순서
+    for b in (32, 1024):
+        MODELS[f"C EBM(상호{i},칸{b})"] = (lambda i=i, b=b: ebm(i, b))
 
 
 def fit(name, idx):
     m = MODELS[name]().fit(Xp.iloc[idx], y[idx])
-    if name != "A 현행":                           # 분위수 굽힘점이 겹치면 곡선이 깨진다
+    if name.startswith("B"):                       # 분위수 굽힘점이 겹치면 곡선이 깨진다
         st = m.named_steps["준비"].named_transformers_["곡선"]
         for var, bs in zip(M.CONT, st.bsplines_):
             t = bs.t[st.degree:-st.degree]
@@ -92,7 +104,7 @@ for name in MODELS:
     pred["교차검증"][name] = oof
     m22 = fit(name, tr22)
     pred["2022→2023"][name] = m22.predict_proba(Xp.iloc[te23])[:, 1]
-    if name != "A 현행":
+    if name.startswith("B"):
         st = m22.named_steps["준비"].named_transformers_["곡선"]
         knots[name] = {v: np.round(bs.t[st.degree:-st.degree], 2).tolist()
                        for v, bs in zip(M.CONT, st.bsplines_)}
