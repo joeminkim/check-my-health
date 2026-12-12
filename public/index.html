@@ -69,25 +69,28 @@ header{position:sticky;top:0;z-index:5;background:#fff;margin:0 -20px;padding:14
 
 /* ── 답하는 곳 ───────────────────────────────────────────────── */
 .ask{margin:0}
-.opts{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;margin:0 0 20px}
-.opts button{font:inherit;font-size:15px;line-height:22px;cursor:pointer;background:#fff;
-  color:var(--ink);border:1px solid var(--line);border-radius:16px;padding:9px 13px;
-  min-height:40px;text-align:left;transition:background .12s,border-color .12s}
+/* 보기는 폭을 채워 세로로 쌓는다 — 손가락 하나로 누르기 쉽고, 나중에 입력칸이
+   들어와도 같은 자리를 쓴다. 누르는 순간 강조색 테두리로 고른 것을 보인다. */
+.opts{display:flex;flex-direction:column;gap:10px;margin:4px 0 20px}
+.opts button{font:inherit;font-size:16px;line-height:22px;cursor:pointer;background:#fff;
+  color:var(--ink);border:1px solid rgba(0,0,0,.12);border-radius:16px;padding:14px 16px;
+  min-height:52px;text-align:center;transition:background .12s,border-color .12s}
 .opts button:hover{background:var(--fill)}
+.opts button:active{border-color:var(--accent);background:rgba(44,94,90,.08)}
 .opts button.dk{color:var(--ink2)}
 .opts button:focus-visible,.go:focus-visible,.mine button:focus-visible{
   outline:2px solid var(--accent);outline-offset:2px}
 /* 숫자 입력: 폭을 채우고 화면 아래에 붙는다 */
 .num{position:sticky;bottom:0;display:flex;gap:8px;align-items:center;
   background:#fff;padding:8px 0 calc(12px + env(safe-area-inset-bottom))}
-.num label{flex:1;display:flex;align-items:center;gap:6px;height:50px;padding:0 14px;
+.num label{flex:1;display:flex;align-items:center;gap:6px;height:52px;padding:0 14px;
   background:var(--field);border-radius:16px}
 .num input{flex:1;min-width:0;font:inherit;font-size:18px;font-variant-numeric:tabular-nums;
   background:none;border:0;padding:0;color:var(--ink);outline:none}
 .num label:focus-within{box-shadow:0 0 0 2px var(--accent)}
 .num span{color:var(--ink2)}
 .go{font:inherit;font-weight:600;cursor:pointer;background:var(--accent);color:#fff;
-  border:0;border-radius:16px;height:50px;padding:0 20px}
+  border:0;border-radius:16px;height:52px;padding:0 20px}
 .go:hover{background:var(--accent2)}
 .go:disabled{opacity:.6;cursor:default}
 .err{color:#B42318;font-size:14px;margin:0 0 12px}
