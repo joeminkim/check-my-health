@@ -13,8 +13,10 @@
                                             비교 대신 학습 곡선 (탐색 — 선택 규칙과 무관)
       python3 eda/05_candidates.py --rounds D
                                             XGBoost 의 나무 수에 따른 log loss·AUROC (탐색)
-      EBM·XGBoost 는 `interpret`·`xgboost` 가 필요하다. 프로젝트 환경에는 없어서, 2026-12-12 실행은
-      interpret-core 0.7.8·xgboost 3.2.0 을 깐 별도 환경(sklearn 1.9.1·numpy 2.4.6·pandas 3.0.5 로 맞춤)에서 했다.
+      python3 eda/05_candidates.py --calib D1F D1C
+                                            A·D1F·D1C 비교 + 2022 겹 밖 예측으로 정한 절편 보정을 2023 에 적용 (탐색)
+      EBM·XGBoost 는 interpret-core 0.7.8·xgboost 3.2.0 이 필요하다. 2026-12-13 에 프로젝트 환경
+      (/opt/anaconda3, sklearn 1.9.1·numpy 2.4.6·pandas 3.0.5 그대로)에 깔았다. 그 전 실행은 같은 버전의 별도 환경.
 """
 import sys
 from pathlib import Path
@@ -109,10 +111,24 @@ def xgb_refit(cfg, rows, n_trees):
                              **cfg).fit(Z[rows], y[rows])
 
 
+def xgb_cv(cfg, rows, inner):
+    """D1C — 안쪽 3겹에서 **같은 라운드의** 검증 log loss 를 평균 내고, 그 평균이 50라운드 동안
+    나아지지 않으면 멈춘다. 돌려주는 곡선은 평균이 가장 낮은 라운드까지다 (xgb.cv 가 거기서 자른다)."""
+    import xgboost as xgb
+    h = xgb.cv(dict(objective="binary:logistic", eta=0.05, eval_metric="logloss", seed=SEED, **cfg),
+               xgb.DMatrix(Z[rows], label=y[rows]), num_boost_round=2000, folds=inner,
+               early_stopping_rounds=50)
+    c = h["test-logloss-mean"].to_numpy()
+    if int(c.argmin()) != len(c) - 1:
+        raise ValueError("xgb.cv 가 평균이 가장 낮은 라운드에서 자르지 않았다")
+    return c
+
+
 class TunedXGB:
     """12가지 중 하나를 **학습 자료 안에서만** 고른다 (조사구 3겹, 평균 log loss).
     stop 은 조기 종료 기준 — D 는 auc, D1 은 logloss.
-    refit=True 면 정한 나무 수로 학습 자료 전체를 다시 학습한다 (D1F)."""
+    refit=True 면 정한 나무 수로 학습 자료 전체를 다시 학습한다 (D1F).
+    stop="cv" 는 D1C — 15% 분할 없이 안쪽 3겹 평균 곡선으로 설정과 나무 수를 함께 고르고 전체로 다시 학습한다."""
 
     def __init__(self, stop="auc", refit=False):
         self.stop, self.refit = stop, refit
@@ -121,14 +137,21 @@ class TunedXGB:
         rows = Xdf.index.to_numpy()                      # Xp 는 0..n-1 번호다
         inner = list(StratifiedGroupKFold(3, shuffle=True, random_state=SEED)
                      .split(rows, strata[rows], psu[rows]))
-        loss = [np.mean([log_loss(y[rows[te]], xgb_fit(c, rows[tr], self.stop).predict_proba(Z[rows[te]])[:, 1])
-                         for tr, te in inner]) for c in GRID]
-        best = GRID[int(np.argmin(loss))]                # 같으면 앞의 것 = 단순한 쪽
-        self.m = xgb_fit(best, rows, self.stop)
-        n_trees = self.m.best_iteration + 1
-        if self.refit:
+        if self.stop == "cv":
+            curves = [xgb_cv(c, rows, inner) for c in GRID]
+            loss = [cv[-1] for cv in curves]
+            k = int(np.argmin(loss))                     # 같으면 앞의 것 = 단순한 쪽
+            best, n_trees = GRID[k], len(curves[k])
             self.m = xgb_refit(best, rows, n_trees)
-        XGB_LOG.append({"멈춤 기준": self.stop, "전체 재학습": self.refit, **best, "멈춘 나무 수": n_trees,
+        else:
+            loss = [np.mean([log_loss(y[rows[te]], xgb_fit(c, rows[tr], self.stop).predict_proba(Z[rows[te]])[:, 1])
+                             for tr, te in inner]) for c in GRID]
+            best = GRID[int(np.argmin(loss))]            # 같으면 앞의 것 = 단순한 쪽
+            self.m = xgb_fit(best, rows, self.stop)
+            n_trees = self.m.best_iteration + 1
+            if self.refit:
+                self.m = xgb_refit(best, rows, n_trees)
+        XGB_LOG.append({"단계": PHASE, "멈춤 기준": self.stop, "전체 재학습": self.refit, **best, "멈춘 나무 수": n_trees,
                         "안쪽 log loss": round(min(loss), 5), "학습 인원": len(rows)})
         return self
 
@@ -139,7 +162,10 @@ class TunedXGB:
 MODELS["D XGBoost(안쪽 선택)"] = TunedXGB
 MODELS["D1 XGBoost(멈춤 logloss)"] = lambda: TunedXGB("logloss")
 MODELS["D1F XGBoost(멈춤 logloss·전체 재학습)"] = lambda: TunedXGB("logloss", refit=True)
+MODELS["D1C XGBoost(나무 수 안쪽 3겹 평균·전체 재학습)"] = lambda: TunedXGB("cv", refit=True)
 CURVE = "--curve" in sys.argv
+CALIB = "--calib" in sys.argv
+PHASE = ""                                               # XGB_LOG 에 어느 학습인지 적는다
 PICK = tuple(a for a in sys.argv[1:] if not a.startswith("--"))
 if PICK:                                                 # 일부만 돌린다. A 는 늘 함께
     MODELS = {n: f for n, f in MODELS.items() if n == "A 현행" or n.startswith(PICK)}
@@ -276,11 +302,13 @@ pred = {"교차검증": {}, "2022→2023": {}}
 knots = {}
 for name in MODELS:
     oof = np.full(len(y), np.nan)
-    for tr, te in folds:
+    for k, (tr, te) in enumerate(folds):
+        PHASE = f"{name.split()[0]} 교차검증 겹{k + 1}"
         oof[te] = fit(name, tr).predict_proba(Xp.iloc[te])[:, 1]
     if np.isnan(oof).any():
         raise ValueError(f"{name}: 겹 밖 예측이 비었다")
     pred["교차검증"][name] = oof
+    PHASE = f"{name.split()[0]} 2022 전체"
     m22 = fit(name, tr22)
     pred["2022→2023"][name] = m22.predict_proba(Xp.iloc[te23])[:, 1]
     if name.startswith("B"):
@@ -308,10 +336,13 @@ def scores(p, yy):
             f"상위{TOP:.0%} 양성": int(yy[np.argsort(-p)[:k]].sum())}
 
 
-def boot_diff(ev, cand, base="A 현행"):
-    """같은 사람에서 AUROC 차이. 연도 안에서 조사구를 다시 뽑는다."""
-    ii0 = idx[ev]
-    p1, p0, yy = pred[ev][cand], pred[ev][base], y[ii0]
+def boot_diff(ev, cand, base="A 현행", metric=roc_auc_score):
+    """같은 사람에서 지표 차이(후보 − 기준). 연도 안에서 조사구를 다시 뽑는다."""
+    return boot(idx[ev], pred[ev][cand], pred[ev][base], metric)
+
+
+def boot(ii0, p1, p0, metric=roc_auc_score):
+    yy = y[ii0]
     groups = {}
     for j, (yr, q) in enumerate(zip(year[ii0], psu[ii0])):
         groups.setdefault(yr, {}).setdefault(q, []).append(j)
@@ -322,9 +353,16 @@ def boot_diff(ev, cand, base="A 현행"):
     for _ in range(BOOT):
         jj = np.concatenate([np.concatenate([bl[i] for i in rng.integers(0, len(bl), len(bl))])
                              for bl in blocks.values()])
-        d.append(roc_auc_score(yy[jj], p1[jj]) - roc_auc_score(yy[jj], p0[jj]))
+        d.append(metric(yy[jj], p1[jj]) - metric(yy[jj], p0[jj]))
     d = np.array(d)
-    return roc_auc_score(yy, p1) - roc_auc_score(yy, p0), *np.percentile(d, [2.5, 97.5])
+    return metric(yy, p1) - metric(yy, p0), *np.percentile(d, [2.5, 97.5])
+
+
+def ci(d, lo, hi):
+    return f"{d:+.4f} [{lo:+.4f}, {hi:+.4f}]"
+
+
+MET = [("AUROC", roc_auc_score), ("log loss", log_loss), ("Brier", brier_score_loss)]
 
 
 def bands(p, yy):
@@ -332,6 +370,30 @@ def bands(p, yy):
     t = pd.DataFrame({"p": p, "y": yy, "g": g}).groupby("g", observed=False)
     return pd.DataFrame({"인원": t.size(), "평균 예측%": t.p.mean() * 100,
                          "실제%": t.y.mean() * 100}).assign(**{"차이%p": lambda d: d["평균 예측%"] - d["실제%"]})
+
+
+# ── 절편 보정 (탐색, --calib) ────────────────────────────────────────────────
+# 2022년만 조사구 5겹으로 나눠 겹 밖 예측을 만들고(XGBoost 의 설정 선택도 그 겹의 학습 자료 안에서),
+# logit 에 더할 상수 δ 하나를 정한다. 2022 전체로 학습한 모델의 2023 예측에 δ 를 그대로 더한다.
+# 2023 은 평가에만 쓴다.
+cal = {}
+if CALIB:
+    f22 = list(StratifiedGroupKFold(5, shuffle=True, random_state=SEED).split(tr22, strata[tr22], psu[tr22]))
+    for name in MODELS:
+        o22 = np.full(len(tr22), np.nan)
+        for k, (a, b) in enumerate(f22):
+            PHASE = f"{name.split()[0]} 보정용 2022 겹{k + 1}"
+            o22[b] = fit(name, tr22[a]).predict_proba(Xp.iloc[tr22[b]])[:, 1]
+        if np.isnan(o22).any():
+            raise ValueError(f"{name}: 2022 겹 밖 예측이 비었다")
+        delta = calib(o22, y[tr22])[0]                   # 기울기 1 로 고정한 절편 = 평균 예측을 실제에 맞추는 δ
+        p0 = pred["2022→2023"][name].astype(float)
+        p1 = 1 / (1 + np.exp(-(np.log(p0 / (1 - p0)) + delta)))
+        cal[name] = dict(delta=delta, o22=o22, before=p0, after=p1)
+
+
+def short(n):
+    return n.split()[0]
 
 
 # ── 출력 ─────────────────────────────────────────────────────────────────────
@@ -364,9 +426,44 @@ for cand in [n for n in MODELS if n != "A 현행"]:
     rows[cand] = r
 print(pd.DataFrame(rows).T.to_string())
 
+xgbs = [n for n in MODELS if n.startswith("D")]
+if xgbs:
+    print("\n━━ 확률 지표 차이 (XGBoost − A), 같은 사람 · 조사구 다시 뽑기 — 기록용, 낮을수록 좋음 ━━")
+    print(pd.DataFrame({f"{short(c)} − A": {f"{ev} {mn}": ci(*boot_diff(ev, c, metric=mf))
+                                             for ev in pred for mn, mf in MET[1:]} for c in xgbs}).T.to_string())
+d1f, d1c = ([n for n in MODELS if n.startswith(k)] for k in ("D1F", "D1C"))
+if d1f and d1c:
+    print("\n━━ D1C − D1F (나무 수 선택 방식의 효과), 같은 사람 · 조사구 다시 뽑기 ━━")
+    print(pd.DataFrame({ev: {mn: ci(*boot_diff(ev, d1c[0], d1f[0], mf)) for mn, mf in MET}
+                        for ev in pred}).to_string())
+
 for ev in pred:
     yy = y[idx[ev]]
     print(f"\n━━ 확률 구간별 ({ev}) — 보기용 ━━")
     for n, p in pred[ev].items():
         print(f"[{n}]")
         print(bands(p, yy).round(2).to_string())
+
+if cal:
+    yy = y[te23]
+    print("\n━━ 절편 보정 — 2022 겹 밖 예측(조사구 5겹)으로 정한 δ ━━")
+    print(pd.DataFrame({short(n): {"δ": c["delta"], "2022 겹밖 AUROC": roc_auc_score(y[tr22], c["o22"]),
+                                   "2022 겹밖 평균 예측%": c["o22"].mean() * 100, "2022 실제%": y[tr22].mean() * 100}
+                        for n, c in cal.items()}).T.round(4).to_string())
+    print(f"\n━━ 2023 — 보정 전후 ({len(yy):,}명, 양성 {int(yy.sum()):,}명) ━━")
+    t = {}
+    for n, c in cal.items():
+        t[f"{short(n)} 전"], t[f"{short(n)} 후"] = scores(c["before"], yy), scores(c["after"], yy)
+    print(pd.DataFrame(t).T.round(4).to_string())
+    gap = max(abs(roc_auc_score(yy, c["after"]) - roc_auc_score(yy, c["before"])) for c in cal.values())
+    print(f"  보정 전후 AUROC 의 가장 큰 차이: {gap:.2e}")
+    rows = {f"{short(n)} 후 − 전": {mn: ci(*boot(te23, c["after"], c["before"], mf)) for mn, mf in MET[1:]}
+            for n, c in cal.items()}
+    for n, c in cal.items():
+        if n != "A 현행":
+            rows[f"{short(n)} 후 − A 후"] = {mn: ci(*boot(te23, c["after"], cal["A 현행"]["after"], mf)) for mn, mf in MET}
+    print("\n━━ 2023 차이, 같은 사람 · 조사구 다시 뽑기", BOOT, "번 (log loss·Brier 는 낮을수록 좋음) ━━")
+    print(pd.DataFrame(rows).T.to_string())
+    for n, c in cal.items():
+        print(f"\n[{short(n)}] 2023 확률 구간별 — 보정 전 | 보정 후")
+        print(pd.concat({"보정 전": bands(c["before"], yy), "보정 후": bands(c["after"], yy)}, axis=1).round(2).to_string())
