@@ -6,98 +6,109 @@
 <title>검사를 받아볼 만한지 — 당뇨 위험 가늠</title>
 <meta name="description" content="국민건강영양조사 자료로 만든 모델로, 혈액검사에서 혈당이 기준을 넘을 가능성을 가늠합니다. 진단이 아닙니다.">
 <style>
+/* 기준: 채널톡 상담창 실측 (../ui_reference_channeltalk.md, 2026-12-12).
+   흰 바탕, 봇 말은 맨 글씨, 내 답은 옅은 회색 말풍선, 강조색은 주 버튼에만.
+   글꼴은 기기 기본 — 웹폰트를 받으면 방문 사실이 제3자에게 간다. */
 :root{
-  --paper:#F3F0E9; --card:#FBFAF6; --ink:#17160F; --ink2:#5A5543;
-  --rule:#D9D3C3; --accent:#2C5E5A; --chip:#E7E2D2;
-  --sans:"Apple SD Gothic Neo",Pretendard,"Malgun Gothic","맑은 고딕","Noto Sans KR",sans-serif;
-  --num:ui-serif,Georgia,"Times New Roman",serif;
+  --bg:#fff; --ink:rgba(0,0,0,.88); --ink2:rgba(0,0,0,.5); --ink3:rgba(0,0,0,.4);
+  --line:rgba(0,0,0,.08); --fill:rgba(0,0,0,.05); --field:rgba(239,239,240,.8);
+  --accent:#2C5E5A; --accent2:#24504c;
+  --sans:-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Malgun Gothic","맑은 고딕","Noto Sans KR",sans-serif;
 }
 *{box-sizing:border-box}
-html,body{margin:0;background:var(--paper);color:var(--ink);font-family:var(--sans)}
-body{font-size:16.5px;line-height:1.72;-webkit-text-size-adjust:100%}
-.wrap{max-width:38rem;margin:0 auto;padding:0 1.25rem 5rem}
+html,body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--sans)}
+body{font-size:16px;line-height:24px;letter-spacing:-.1px;-webkit-text-size-adjust:100%}
+.wrap{max-width:38rem;margin:0 auto;padding:0 20px 2rem}
 
 /* ── 머리: 구간 표시 ─────────────────────────────────────────── */
-header{position:sticky;top:0;z-index:5;background:var(--paper);
-  padding:1.1rem 0 .85rem;border-bottom:1px solid var(--rule)}
-.brand{font-size:.72rem;letter-spacing:.22em;text-transform:uppercase;
-  color:var(--ink2);margin:0 0 .7rem}
-.segs{display:flex;gap:.5rem;list-style:none;margin:0;padding:0}
-.segs li{flex:1;font-size:.73rem;letter-spacing:.04em;color:var(--ink2)}
-.segs b{display:block;height:3px;background:var(--rule);margin-bottom:.4rem;border-radius:2px}
-.segs li.on{color:var(--ink)}
-.segs li.on b,.segs li.done b{background:var(--accent)}
-.segs li.done{color:var(--ink2)}
+/* 단계 이름은 글자 한 줄, 진행은 머리 아래 가는 선 하나. 칸 네 개를 나눠 그리지 않는다. */
+header{position:sticky;top:0;z-index:5;background:#fff;margin:0 -20px;padding:14px 20px 0}
+.top{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding-bottom:12px}
+.brand{font-size:16px;font-weight:700;margin:0}
+.stage{font-size:13px;color:var(--ink3);font-variant-numeric:tabular-nums;white-space:nowrap}
+.stage b{color:var(--ink);font-weight:600;margin-right:4px}
+.track{height:2px;background:var(--line)}
+.track i{display:block;height:100%;width:0;background:var(--accent);
+  transition:width .45s cubic-bezier(.2,.7,.2,1)}
+@media (prefers-reduced-motion:reduce){.track i{transition:none}}
 
 /* ── 대화 기록 ───────────────────────────────────────────────── */
-.log{padding:1.6rem 0 0}
-.turn{display:flex;flex-direction:column;align-items:flex-start;gap:.4rem;
-  margin:0 0 1.1rem}
-.says{max-width:88%;background:var(--card);border:1px solid var(--rule);
-  border-radius:1.15rem 1.15rem 1.15rem .3rem;padding:.65rem 1rem}
+.log{padding:24px 0 0}
+.turn{display:flex;flex-direction:column;align-items:flex-start;gap:8px;margin:0 0 20px}
+.who{display:flex;align-items:center;gap:6px;margin:0 0 10px;font-size:14px;font-weight:700;line-height:20px}
+.who svg{width:22px;height:22px;flex:none}
+/* 봇 말은 상자 없이 맨 글씨 */
+.says{max-width:100%}
 .says>:first-child{margin-top:0} .says>:last-child{margin-bottom:0}
-.says strong{font-weight:650}
-.lead{color:var(--ink2);font-size:.93rem}
-.note{color:var(--ink2);font-size:.9rem;margin:0;padding-left:1.1rem}
-.note li{margin:.15rem 0}
-.turn.mine{align-items:flex-end;margin-bottom:1.3rem}
-.mine button{background:var(--accent);color:#FBFAF6;border:0;cursor:pointer;
-  font:inherit;font-size:.96rem;padding:.6rem 1.05rem;
-  border-radius:1.15rem 1.15rem .3rem 1.15rem}
-.mine button:hover{background:#24504c}
-.mine button:hover::after{content:" 고치기";font-size:.84rem;opacity:.75}
-.dots{display:inline-flex;gap:.3rem;padding:.2rem 0}
-.dots i{width:.42rem;height:.42rem;border-radius:50%;background:var(--ink2);
+.says strong{font-weight:700}
+.lead{color:var(--ink2)}
+.note{color:var(--ink2);font-size:15px;line-height:22px;margin:0;padding-left:1.1rem}
+.note li{margin:2px 0}
+/* 내 답은 오른쪽 옅은 회색 말풍선 */
+.turn.mine{align-items:flex-end}
+.mine button{background:var(--fill);color:var(--ink);border:0;cursor:pointer;
+  font:inherit;padding:10px 12px;border-radius:16px;text-align:left;max-width:85%}
+.mine button:hover{background:rgba(0,0,0,.08)}
+.mine button:hover::after{content:" 고치기";font-size:13px;color:var(--ink3)}
+.dots{display:inline-flex;gap:5px;padding:8px 0}
+.dots i{width:7px;height:7px;border-radius:50%;background:var(--ink3);
   animation:blink 1.15s infinite}
 .dots i:nth-child(2){animation-delay:.18s} .dots i:nth-child(3){animation-delay:.36s}
 @keyframes blink{0%,60%,100%{opacity:.25}30%{opacity:.9}}
 
 /* ── 답하는 곳 ───────────────────────────────────────────────── */
-.ask{margin:0 0 1rem}
-.opts{display:flex;flex-wrap:wrap;gap:.5rem;justify-content:flex-end}
-.opts button,.go{font:inherit;cursor:pointer;background:var(--card);color:var(--ink);
-  border:1px solid var(--rule);border-radius:.25rem;padding:.55rem 1rem;
-  transition:border-color .12s,background .12s}
-.opts button:hover,.go:hover{border-color:var(--accent);background:#fff}
-.opts button:focus-visible,.go:focus-visible,.num input:focus-visible{
+.ask{margin:0}
+.opts{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;margin:0 0 20px}
+.opts button{font:inherit;font-size:15px;line-height:22px;cursor:pointer;background:#fff;
+  color:var(--ink);border:1px solid var(--line);border-radius:16px;padding:9px 13px;
+  min-height:40px;text-align:left;transition:background .12s,border-color .12s}
+.opts button:hover{background:var(--fill)}
+.opts button.dk{color:var(--ink2)}
+.opts button:focus-visible,.go:focus-visible,.mine button:focus-visible{
   outline:2px solid var(--accent);outline-offset:2px}
-.num{display:flex;gap:.5rem;justify-content:flex-end;align-items:center}
-.num input{font:inherit;font-family:var(--num);font-size:1.25rem;width:6.5rem;
-  text-align:right;padding:.4rem .6rem;background:var(--card);
-  border:1px solid var(--rule);border-radius:.25rem;color:var(--ink)}
+/* 숫자 입력: 폭을 채우고 화면 아래에 붙는다 */
+.num{position:sticky;bottom:0;display:flex;gap:8px;align-items:center;
+  background:#fff;padding:8px 0 calc(12px + env(safe-area-inset-bottom))}
+.num label{flex:1;display:flex;align-items:center;gap:6px;height:50px;padding:0 14px;
+  background:var(--field);border-radius:16px}
+.num input{flex:1;min-width:0;font:inherit;font-size:18px;font-variant-numeric:tabular-nums;
+  background:none;border:0;padding:0;color:var(--ink);outline:none}
+.num label:focus-within{box-shadow:0 0 0 2px var(--accent)}
 .num span{color:var(--ink2)}
-.go{background:var(--accent);color:#FBFAF6;border-color:var(--accent)}
-.go:hover{background:#24504c;color:#fff}
-.err{color:#8A2B18;font-size:.9rem;text-align:right;margin:.45rem 0 0}
+.go{font:inherit;font-weight:600;cursor:pointer;background:var(--accent);color:#fff;
+  border:0;border-radius:16px;height:50px;padding:0 20px}
+.go:hover{background:var(--accent2)}
+.go:disabled{opacity:.6;cursor:default}
+.err{color:#B42318;font-size:14px;margin:0 0 12px}
 
 /* ── 적은 것 확인 ────────────────────────────────────────────── */
-.review{background:var(--card);border:1px solid var(--rule);border-radius:.3rem;
-  padding:1.1rem 1.2rem;margin:0 0 1rem}
-.review h2{font-size:.95rem;margin:0 0 .8rem;letter-spacing:.02em}
-.review dl{display:grid;grid-template-columns:1fr auto;gap:.35rem .8rem;margin:0}
-.review dt{color:var(--ink2);font-size:.92rem}
+.review{background:var(--fill);border-radius:16px;padding:18px 18px 16px;margin:0 0 20px}
+.review h2{font-size:16px;margin:0 0 12px}
+.review dl{display:grid;grid-template-columns:1fr auto;gap:8px 12px;margin:0}
+.review dt{color:var(--ink2);font-size:15px}
 .review dd{margin:0;text-align:right}
 .review dd button{background:none;border:0;font:inherit;color:var(--ink);
-  cursor:pointer;padding:0;border-bottom:1px dashed var(--ink2)}
-.review .go{margin-top:1.1rem;width:100%}
+  cursor:pointer;padding:0;text-decoration:underline;text-decoration-color:var(--ink3);
+  text-underline-offset:3px}
+.review .go{margin-top:16px;width:100%;height:48px}
 
 /* ── 결과 ────────────────────────────────────────────────────── */
-.out{background:var(--card);border:1px solid var(--rule);border-radius:.3rem;
-  padding:1.5rem 1.4rem}
-.pct{font-family:var(--num);font-size:4.2rem;line-height:1;letter-spacing:-.02em;
+/* 숫자에 색을 입히지 않는다 — 색 등급은 그 자체가 경계다 (D-049) */
+.out{border:1px solid var(--line);border-radius:20px;padding:24px 20px}
+.pct{font-size:56px;line-height:1;font-weight:700;letter-spacing:-.02em;
   font-variant-numeric:tabular-nums;margin:0}
-.pct i{font-size:.4em;font-style:normal;color:var(--ink2);margin-left:.1em}
-.out .said{margin:.7rem 0 0}
-.hr{border:0;border-top:1px solid var(--rule);margin:1.2rem 0}
-.base{margin:0;color:var(--ink2);font-size:.95rem}
+.pct i{font-size:.45em;font-style:normal;font-weight:600;color:var(--ink2);margin-left:2px}
+.out .said{margin:12px 0 0}
+.hr{border:0;border-top:1px solid var(--line);margin:20px 0}
+.base{margin:0;color:var(--ink2);font-size:15px;line-height:22px}
 .base b{color:var(--ink);font-weight:600}
-.fine{font-size:.88rem;color:var(--ink2);margin:0}
+.fine{font-size:14px;line-height:21px;color:var(--ink2);margin:0}
 .fine a{color:var(--accent)}
 @media (prefers-reduced-motion:no-preference){
   /* #ask 안에 있는 것만 **새 말**이다. 기록(#log)은 다시 그려도 움직이지 않는다 —
      상태에서 전부 다시 그리는 설계라서, 애니메이션을 .turn 전체에 걸면 답할 때마다
      지나간 대화가 같이 다시 떠오른다. */
-  #ask .says,#ask .opts,#ask .num,#ask .review,#ask .out{
+  #ask .who,#ask .says,#ask .opts,#ask .num,#ask .review,#ask .out{
     animation:in .26s ease-out both;animation-delay:var(--d,0ms)}
   @keyframes in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
 }
@@ -110,8 +121,9 @@ header{position:sticky;top:0;z-index:5;background:var(--paper);
 <body>
 <div class="wrap">
 <header>
-  <p class="brand">검사를 받아볼 만한지</p>
-  <ul class="segs" id="segs"></ul>
+  <div class="top"><p class="brand">검사를 받아볼 만한지</p><span class="stage" id="stage"></span>
+</div>
+  <div class="track" aria-hidden="true"><i id="bar"></i></div>
 </header>
 <main class="log" id="log" aria-live="polite"></main>
 <div id="ask" class="ask"></div>
@@ -220,8 +232,7 @@ const Q = [
 /* ── 적용 대상 판정. prep/app_input.py 의 check_eligible 과 짝이다 ──── */
 function gate(A){
   if (A.age !== undefined && A.age < MIN_AGE) return {
-    head:"이 결과는 성인을 대상으로 만든 예측이에요.",
-    fix:["age"],
+    head:"이 결과는 성인을 대상으로 만든 예측이에요.", fix:["age"],
     body:["만 19세 이상 자료로 만든 모델이라, 만 19세 미만에는 예측 결과를 보여드릴 수 없어요."]};
 
   if (A.dm_dx === "있다") return {
@@ -229,8 +240,7 @@ function gate(A){
     body:["이 모델은 당뇨병 진단 이력이 없는 분의 검사 결과를 추정해요. 치료 중이시면 담당 의료진의 안내를 따라주세요."],
     fix:["dm_dx"]};
   if (A.dm_dx === "모른다") return {
-    head:"진단을 받으셨는지 확실하지 않으면 결과를 보여드릴 수 없어요.",
-    fix:["dm_dx"],
+    head:"진단을 받으셨는지 확실하지 않으면 결과를 보여드릴 수 없어요.", fix:["dm_dx"],
     body:["모델을 만들 때도 진단 여부가 불분명한 분은 제외했어요. 건강검진 결과지나 진료 기록을 확인하신 뒤에 다시 와주세요."]};
 
   if (A.sex === "여" && A.pregnant !== undefined && A.pregnant !== "아니오") return {
@@ -267,17 +277,24 @@ const SID = (crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).sli
 
 const logEl = document.getElementById("log");
 const askEl = document.getElementById("ask");
-const segEl = document.getElementById("segs");
+const stageEl = document.getElementById("stage");
+const barEl = document.getElementById("bar");
 const esc = s => String(s).replace(/[<>&]/g, c => ({"<":"&lt;",">":"&gt;","&":"&amp;"}[c]));
 
-function drawSegs(){
-  const cur = stopped ? -1 : (nextQ() ? nextQ().seg : SEGS.length-1);
-  segEl.innerHTML = SEGS.map((s,i) =>
-    `<li class="${i===cur?"on":i<cur?"done":""}"><b></b>${s}</li>`).join("");
+/* 진행 = 답한 질문 / 지금 물을 질문. 뒤따름 질문이 생기면 조금 줄 수 있다. */
+function drawSegs(end){
+  const q = nextQ(), all = Q.filter(applies).length;
+  barEl.style.width = (end ? 100 : answered().length / all * 100) + "%";
+  stageEl.innerHTML = end ? "<b>결과</b>"
+    : stopped ? ""
+    : q ? `<b>${SEGS[q.seg]}</b>${q.seg + 1}/${SEGS.length}`
+    : "<b>확인</b>";
 }
 
 /* 긴 문단 하나가 아니라 **말풍선 여러 개**로 내놓는다. 한 덩어리로 묶으면
    읽는 사람에게는 문서가 되고, 대화로 읽히지 않는다. */
+const WHO = `<div class="who"><svg viewBox="0 0 22 22" aria-hidden="true"><circle cx="11" cy="11" r="11" fill="#2C5E5A"/><path d="M11 5.5c2.2 3.1 3.8 4.9 3.8 7a3.8 3.8 0 0 1-7.6 0c0-2.1 1.6-3.9 3.8-7z" fill="#fff"/></svg>검사를 받아볼 만한지</div>`;
+
 function say(...texts){
   const t = texts.flat().filter(Boolean);
   return `<div class="turn">` + t.map((x, i) =>
@@ -308,7 +325,7 @@ function shown(q){                      // 사용자가 고른 보기의 글자
 
 /* ── 그리기. 상태에서 전부 다시 그린다 — 쌓지 않아서 어긋날 수 없다 ── */
 function draw(){
-  let h = say("안녕하세요. 혈액검사를 받으면 혈당이 기준을 넘을 가능성이 얼마나 되는지 알려드려요.",
+  let h = WHO + say("안녕하세요. 혈액검사를 받으면 혈당이 기준을 넘을 가능성이 얼마나 되는지 알려드려요.",
     "진단이 아니에요. 검사를 대신하지도 않아요. <strong>검사를 받아볼 만한지 가늠해 보는 용도예요.</strong>",
     "질문은 열 개에서 열다섯 개쯤이고 2분이면 끝나요.");
 
@@ -338,13 +355,13 @@ function askArea(){
   if (!q) return reviewArea();
   let h = qSay(q);
   if (q.kind === "num")
-    h += `<div class="num"><input id="v" type="text" inputmode="${q.int ? "numeric" : "decimal"}"
+    h += `<div class="num"><label><input id="v" type="text" inputmode="${q.int ? "numeric" : "decimal"}"
              autocomplete="off" aria-label="${esc(q.ask)}">
-           <span>${q.unit}</span><button type="button" class="go" id="ok">다음</button></div>
+           <span>${q.unit}</span></label><button type="button" class="go" id="ok">다음</button></div>
            <p class="err" id="err" role="alert"></p>`;
   else
     h += `<div class="opts">` + q.opts.map(([t,v],i) =>
-           `<button type="button" data-pick="${esc(v)}">${t}</button>`).join("") + `</div>`;
+           `<button type="button" data-pick="${esc(v)}"${v === "모른다" ? ' class="dk"' : ""}>${t}</button>`).join("") + `</div>`;
   return h;
 }
 
@@ -456,7 +473,7 @@ function result(p){
        검사가 필요한지는 진료 지침을 따라요 —
        <a href="https://www.diabetes.or.kr/bbs/?code=guide" target="_blank" rel="noopener">2025 대한당뇨병학회 진료지침</a>.</p>
   </div></div>`;
-  drawSegs();
+  drawSegs(true);
   window.scrollTo({top:document.body.scrollHeight, behavior:"smooth"});
 }
 
