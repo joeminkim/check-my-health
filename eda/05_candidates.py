@@ -9,6 +9,8 @@
 
 실행:  python3 eda/05_candidates.py          모두
       python3 eda/05_candidates.py D        A 와 이름이 D 로 시작하는 모델만
+      python3 eda/05_candidates.py --curve B3 "C EBM(상호0,칸1024)" D
+                                            비교 대신 학습 곡선 (탐색 — 선택 규칙과 무관)
       EBM·XGBoost 는 `interpret`·`xgboost` 가 필요하다. 프로젝트 환경에는 없어서, 2026-12-12 실행은
       interpret-core 0.7.8·xgboost 3.2.0 을 깐 별도 환경(sklearn 1.9.1·numpy 2.4.6·pandas 3.0.5 로 맞춤)에서 했다.
 """
@@ -118,8 +120,10 @@ class TunedXGB:
 
 
 MODELS["D XGBoost(안쪽 선택)"] = TunedXGB
-if sys.argv[1:]:                                         # 일부만 돌린다. A 는 늘 함께
-    MODELS = {n: f for n, f in MODELS.items() if n == "A 현행" or n.startswith(tuple(sys.argv[1:]))}
+CURVE = "--curve" in sys.argv
+PICK = tuple(a for a in sys.argv[1:] if not a.startswith("--"))
+if PICK:                                                 # 일부만 돌린다. A 는 늘 함께
+    MODELS = {n: f for n, f in MODELS.items() if n == "A 현행" or n.startswith(PICK)}
 
 
 def fit(name, idx):
@@ -133,8 +137,56 @@ def fit(name, idx):
     return m
 
 
-# ── 두 평가 ──────────────────────────────────────────────────────────────────
+# ── 학습 곡선 (탐색) ─────────────────────────────────────────────────────────
 folds = list(StratifiedGroupKFold(5, shuffle=True, random_state=SEED).split(Xp, strata, psu))
+if CURVE:
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    FRACS, REPS = (0.25, 0.5, 0.75, 1.0), 3
+    rows_out = []
+    for name in MODELS:
+        for k, (tr, te) in enumerate(folds):
+            units = np.array(sorted(set(psu[tr])))           # 정렬 — 재현을 못 박는다
+            for f in FRACS:
+                for r in range(REPS if f < 1 else 1):
+                    pick = np.random.default_rng(1000 * k + r).permutation(units)[:round(len(units) * f)]
+                    sub = tr[np.isin(psu[tr], pick)]          # 학습 겹에서 조사구 단위로 줄인다
+                    m = fit(name, sub)
+                    pv, pt = m.predict_proba(Xp.iloc[te])[:, 1], m.predict_proba(Xp.iloc[sub])[:, 1]
+                    rows_out.append({"모델": name, "비율": f, "겹": k, "반복": r, "학습 인원": len(sub),
+                                     "검증 AUROC": roc_auc_score(y[te], pv),
+                                     "학습 AUROC": roc_auc_score(y[sub], pt),
+                                     "검증 log loss": log_loss(y[te], pv)})
+        print(f"  {name} 끝", flush=True)
+    lc = pd.DataFrame(rows_out)
+    g = lc.groupby(["모델", "비율"])
+    tab = g.agg(학습인원=("학습 인원", "mean"), 학습AUROC=("학습 AUROC", "mean"),
+                검증AUROC=("검증 AUROC", "mean"), 검증AUROC_최소=("검증 AUROC", "min"),
+                검증AUROC_최대=("검증 AUROC", "max"), 검증logloss=("검증 log loss", "mean"), 학습수=("겹", "size"))
+    pd.set_option("display.width", 200)
+    print("\n학습 곡선 — 교차검증 5겹, 학습 겹을 조사구 단위로 줄임 (100% 외 3번 반복)")
+    print(tab.round(4).to_string())
+
+    plt.rcParams["font.family"] = "Apple SD Gothic Neo"
+    plt.rcParams["axes.unicode_minus"] = False
+    fig, axes = plt.subplots(1, len(MODELS), figsize=(4.2 * len(MODELS), 4), sharey=True)
+    for ax, name in zip(np.atleast_1d(axes), MODELS):
+        t = tab.loc[name]
+        n_ = t["학습인원"].values
+        ax.plot(n_, t["학습AUROC"], "o--", color="#999", label="학습 자료")
+        ax.plot(n_, t["검증AUROC"], "o-", color="#2471a3", label="처음 보는 자료")
+        ax.fill_between(n_, t["검증AUROC_최소"], t["검증AUROC_최대"], color="#2471a3", alpha=.15)
+        ax.set_title(name, fontsize=10); ax.set_xlabel("학습 인원"); ax.grid(alpha=.3)
+    np.atleast_1d(axes)[0].set_ylabel("AUROC"); np.atleast_1d(axes)[0].legend(fontsize=8)
+    fig.suptitle("학습 곡선 — 2022–23년, 탐색 (띠는 겹·반복의 최소~최대)", fontsize=12)
+    fig.tight_layout()
+    out = ROOT / "docs/eda_05_learning_curve.png"
+    fig.savefig(out, dpi=150, bbox_inches="tight")
+    print(f"\n저장: {out.relative_to(ROOT)}")
+    sys.exit(0)
+
+# ── 두 평가 ──────────────────────────────────────────────────────────────────
 tr22, te23 = np.where(year == 2022)[0], np.where(year == 2023)[0]
 
 pred = {"교차검증": {}, "2022→2023": {}}
