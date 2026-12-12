@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>검사를 받아볼 만한지 — 당뇨 위험 가늠</title>
+<title>건강검진 전에, 내 건강을 미리 살펴보세요</title>
 <meta name="description" content="국민건강영양조사 자료로 만든 모델로, 혈액검사에서 혈당이 기준을 넘을 가능성을 가늠합니다. 진단이 아닙니다.">
 <style>
 /* 기준: 채널톡 상담창 실측 (../ui_reference_channeltalk.md, 2026-12-12).
@@ -39,6 +39,11 @@ header{position:sticky;top:0;z-index:5;background:#fff;margin:0 -20px;padding:14
 
 /* ── 대화 기록 ───────────────────────────────────────────────── */
 .log{padding:24px 0 0}
+/* 들머리 제목. 머리띠의 brand 와 **따로** 둔다 — 이 제목은 22자라서
+   고정 띠에 넣으면 폰(390px)에서 단계 표시·의견 보내기와 부딪혀 두 줄이
+   되고, 띠가 두꺼워진 만큼 질문이 화면 밖으로 밀린다. 대화 맨 위에 두면
+   한 번 읽히고 위로 밀려 올라간다. */
+.hero{font-size:20px;line-height:28px;font-weight:700;letter-spacing:-.3px;margin:0 0 20px}
 .turn{display:flex;flex-direction:column;align-items:flex-start;gap:8px;margin:0 0 20px}
 .who{display:flex;align-items:center;gap:6px;margin:0 0 10px;font-size:14px;font-weight:700;line-height:20px}
 .who svg{width:22px;height:22px;flex:none}
@@ -386,9 +391,10 @@ function shown(q){                      // 사용자가 고른 보기의 글자
 
 /* ── 그리기. 상태에서 전부 다시 그린다 — 쌓지 않아서 어긋날 수 없다 ── */
 function draw(){
-  let h = WHO + say("안녕하세요. 혈액검사를 받으면 혈당이 기준을 넘을 가능성이 얼마나 되는지 알려드려요.",
-    "진단이 아니에요. 검사를 대신하지도 않아요. <strong>검사를 받아볼 만한지 가늠해 보는 용도예요.</strong>",
-    "질문은 열 개에서 열다섯 개쯤이고 2분이면 끝나요.");
+  let h = `<h1 class="hero">건강검진 전에, 내 건강을 미리 살펴보세요</h1>`
+    + WHO + say(
+    "바쁜 일상에 건강을 챙기기 쉽지 않죠. 나이, 키와 몸무게, 생활습관처럼 평소에 아는 정보로 몇 가지 질문에 답해 보세요.",
+    "혈액검사 수치가 기준을 벗어날 가능성을 퍼센트로 보여드려요.");
 
   for (const q of answered()){
     h += qSay(q);
@@ -620,8 +626,9 @@ function resultArea(){
     <p class="base">2022–2023년 모델 개발 표본의 <b>${bandName(b)} ${A.sex==="남"?"남성":"여성"}
        ${n.toLocaleString()}명</b> 중에서는 100명당 <b>${cell.toFixed(1)}명</b>이 검사 기준에 해당했어요.</p>
     <hr class="hr">
-    <p class="fine"><strong>이 숫자는 진단이 아니에요.</strong> 검사를 받으면 공복혈당이
-       110mg/dL 이상이거나 당화혈색소가 6.1% 이상으로 나올 가능성을 추정한 거예요.
+    <p class="fine"><strong>이 숫자는 진단이 아니고, 검사를 대신하지도 않아요.</strong>
+       검사를 받으면 공복혈당이 110mg/dL 이상이거나 당화혈색소가 6.1% 이상으로 나올
+       가능성을 추정한 거예요. 검사를 받아볼 만한지 가늠해 보는 용도고,
        검사가 필요한지는 진료 지침을 따라요 —
        <a href="https://www.diabetes.or.kr/bbs/?code=guide" target="_blank" rel="noopener">2025 대한당뇨병학회 진료지침</a>.</p>
   </div></div>
