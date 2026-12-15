@@ -18,6 +18,10 @@
       python3 eda/05_candidates.py --dev24 D1C
                                             2022–23 + 2024년 학습 절반(prep/data_dev24.py)으로 A·D1C 비교.
                                             시점 검증은 2022–23 → 2024 학습 절반. 계획: docs/eval_plan_dev24.md
+      python3 eda/05_candidates.py --dev24 --calplot D1C     + 보정 그림 (탐색)
+      python3 eda/05_candidates.py --dev24 --rounds          D1C 나무 수 곡선 (탐색)
+      python3 eda/05_candidates.py --dev24 --curve B3 "C EBM(상호0,칸1024)" D1C   학습 곡선 (탐색)
+                                            그림은 docs/eda_05_*_dev24.png 로 따로 저장한다
       EBM·XGBoost 는 interpret-core 0.7.8·xgboost 3.2.0 이 필요하다. 2026-12-13 에 프로젝트 환경
       (/opt/anaconda3, sklearn 1.9.1·numpy 2.4.6·pandas 3.0.5 그대로)에 깔았다. 그 전 실행은 같은 버전의 별도 환경.
 """
@@ -41,8 +45,9 @@ import features as F    # noqa: E402
 import model as M       # noqa: E402
 
 DEV24 = "--dev24" in sys.argv                      # 2022–23 + 2024년 학습 절반 — docs/eval_plan_dev24.md
-if DEV24 and {"--curve", "--rounds", "--calib"} & set(sys.argv):
-    sys.exit("--dev24 는 두 평가 비교만 한다")
+if DEV24 and "--calib" in sys.argv:
+    sys.exit("--dev24 에서는 --calib 를 쓰지 않는다")
+SUFFIX = "_dev24" if DEV24 else ""                 # 그림 파일 이름 — 기존 그림을 덮어쓰지 않는다
 
 TOP, BOOT, SEED = 0.20, 2000, 0
 BANDS = [0, .05, .10, .15, .20, .30, 1.0]          # D-049 과 같은 보기용 경계 — 고르는 데 안 쓴다
@@ -204,6 +209,57 @@ trT, teT = (np.where(year <= 2023)[0], np.where(year == 2024)[0]) if DEV24 else 
 # 안쪽에서 고른 설정으로 **멈추지 않고** 2000그루까지 쌓아, AUROC 로 멈춘 자리에서 log loss 가
 # 아직 내려가던 중이었는지 다시 오르던 중이었는지 본다. 같은 시드·같은 분할이라 멈춘 자리까지의
 # 나무는 실제 모델과 같다. 평가 자료의 곡선은 보기만 한다 — 선택은 이미 끝났다.
+if "--rounds" in sys.argv and DEV24:
+    # D1C 는 안쪽 3겹 평균 log loss 곡선의 바닥에서 설정과 나무 수를 고른다. 그 곡선을 멈추지 않고
+    # 2000그루까지 그리고, 같은 설정을 전체로 2000그루 학습했을 때 평가 자료 log loss 를 함께 본다.
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    import xgboost as xgb
+    runs, rec = [(f"겹 {k + 1}", tr, te) for k, (tr, te) in enumerate(folds)] + [(TIME, trT, teT)], []
+    for label, tr, te in runs:
+        tuned = TunedXGB("cv", refit=True).fit(Xp.iloc[tr], None)
+        cfg = {k: XGB_LOG[-1][k] for k in ("max_depth", "min_child_weight", "subsample")}
+        stop = XGB_LOG[-1]["멈춘 나무 수"]
+        inner = list(StratifiedGroupKFold(3, shuffle=True, random_state=SEED).split(tr, strata[tr], psu[tr]))
+        h = xgb.cv(dict(objective="binary:logistic", eta=0.05, eval_metric="logloss", seed=SEED, **cfg),
+                   xgb.DMatrix(Z[tr], label=y[tr]), num_boost_round=2000, folds=inner)
+        vl = h["test-logloss-mean"].to_numpy()
+        if int(vl[:stop + 50].argmin()) + 1 != stop:     # 같은 곡선이어야 한다 — 다르면 이 그림은 다른 선택의 것
+            raise ValueError(f"{label}: 안쪽 곡선의 바닥이 고른 나무 수 {stop} 와 다르다")
+        m = xgb.XGBClassifier(n_estimators=2000, learning_rate=0.05, eval_metric="logloss",
+                              random_state=SEED, **cfg).fit(Z[tr], y[tr], eval_set=[(Z[te], y[te])], verbose=False)
+        if not np.allclose(m.predict_proba(Z[te], iteration_range=(0, stop))[:, 1],
+                           tuned.m.predict_proba(Z[te])[:, 1], atol=1e-6):
+            raise ValueError(f"{label}: 고른 나무 수까지의 모델이 실제 D1C 와 다르다")
+        tl = np.array(m.evals_result()["validation_0"]["logloss"])
+        rec.append({"학습": label, "설정": f"깊이{cfg['max_depth']}·잎{cfg['min_child_weight']}·sub{cfg['subsample']}",
+                    "고른 나무": stop, "안쪽 ll @고름": vl[stop - 1], "안쪽 ll @2000": vl[-1],
+                    "평가 ll @고름": tl[stop - 1], "평가 ll 최저 나무": int(tl.argmin()) + 1,
+                    "평가 ll 최저": tl.min(), "평가 ll @2000": tl[-1], "_v": vl, "_t": tl})
+        print(f"  {label} 끝", flush=True)
+    pd.set_option("display.width", 220)
+    print("\nD1C — 나무 수에 따른 log loss (안쪽 = 고르는 데 쓴 3겹 평균, 평가 = 보기만)")
+    print(pd.DataFrame([{k: v for k, v in r.items() if not k.startswith("_")} for r in rec]).round(5).to_string())
+    plt.rcParams["font.family"] = "Apple SD Gothic Neo"
+    plt.rcParams["axes.unicode_minus"] = False
+    fig, axes = plt.subplots(1, 2, figsize=(12, 4.6))
+    for r in rec:
+        hi = r["학습"] == TIME
+        kw = dict(color="#c0392b" if hi else "#2471a3", lw=1.6 if hi else 1, alpha=1 if hi else .6)
+        xs = np.arange(1, 2001)
+        for ax, key in zip(axes, ["_v", "_t"]):
+            ax.plot(xs, r[key], label=r["학습"] if key == "_v" and (hi or r["학습"] == "겹 1") else None, **kw)
+            ax.plot(r["고른 나무"], r[key][r["고른 나무"] - 1], "o", ms=6, mfc="white", mec=kw["color"], mew=1.6)
+    for ax, t in zip(axes, ["안쪽 3겹 평균 log loss (이것으로 골랐다)", "평가 자료 log loss (보기만)"]):
+        ax.set_title(t, fontsize=10); ax.set_xlabel("나무 수"); ax.set_xscale("log"); ax.grid(alpha=.3)
+    axes[0].legend(fontsize=8, title="파랑 = 교차검증 5겹", title_fontsize=8)
+    fig.suptitle("D1C — 나무를 2000그루까지 쌓았을 때 (○ = 실제로 고른 나무 수), 2022–23 + 2024 학습 절반, 탐색", fontsize=12)
+    fig.tight_layout()
+    out = ROOT / f"docs/eda_05_xgb_rounds{SUFFIX}.png"
+    fig.savefig(out, dpi=150, bbox_inches="tight")
+    print(f"\n저장: {out.relative_to(ROOT)}")
+    sys.exit(0)
 if "--rounds" in sys.argv:
     import matplotlib
     matplotlib.use("Agg")
@@ -303,9 +359,9 @@ if CURVE:
             else: ax.set_xlabel("학습 인원")
             if j == 0: ax.set_ylabel(lab)
     axes[0, 0].legend(fontsize=8)
-    fig.suptitle("학습 곡선 — 2022–23년, 탐색 (띠는 겹·반복의 최소~최대)", fontsize=12)
+    fig.suptitle(f"학습 곡선 — {'2022–23 + 2024 학습 절반' if DEV24 else '2022–23년'}, 탐색 (띠는 겹·반복의 최소~최대)", fontsize=12)
     fig.tight_layout()
-    out = ROOT / "docs/eda_05_learning_curve.png"
+    out = ROOT / f"docs/eda_05_learning_curve{SUFFIX}.png"
     fig.savefig(out, dpi=150, bbox_inches="tight")
     print(f"\n저장: {out.relative_to(ROOT)}")
     sys.exit(0)
@@ -330,6 +386,35 @@ for name in MODELS:
         knots[name] = {v: np.round(bs.t[st.degree:-st.degree], 2).tolist()
                        for v, bs in zip(M.CONT, st.bsplines_)}
 idx = {"교차검증": np.arange(len(y)), TIME: teT}
+
+# ── 보정 그림 (탐색) — 모델마다 예측을 10분위로 묶어 평균 예측 대 실제 비율 ─────────────
+if "--calplot" in sys.argv:
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    plt.rcParams["font.family"] = "Apple SD Gothic Neo"
+    plt.rcParams["axes.unicode_minus"] = False
+    COLORS, MARKS = ["#2471a3", "#d35400", "#1e8449", "#8e44ad"], ["o", "s", "D", "^"]
+    fig, axes = plt.subplots(1, len(pred), figsize=(5.4 * len(pred), 5.2), squeeze=False)
+    for ax, ev in zip(axes[0], pred):
+        yy = y[idx[ev]]
+        top = 0
+        for j, (n, p) in enumerate(pred[ev].items()):
+            g = pd.DataFrame({"p": p, "y": yy}).assign(q=lambda t: pd.qcut(t.p, 10, labels=False))
+            t = g.groupby("q").agg(p=("p", "mean"), y=("y", "mean"))
+            ax.plot(t.p * 100, t.y * 100, marker=MARKS[j % 4], ms=6, lw=2, color=COLORS[j % 4], label=n.split()[0])
+            top = max(top, t.p.max(), t.y.max())
+        lim = top * 100 * 1.08
+        ax.plot([0, lim], [0, lim], color="#999", lw=1, ls="--", label="완벽한 보정")
+        ax.set_xlim(0, lim); ax.set_ylim(0, lim); ax.set_aspect("equal")
+        ax.set_title(f"{ev} — {len(yy):,}명", fontsize=10)
+        ax.set_xlabel("평균 예측 확률 (%) — 10분위"); ax.set_ylabel("실제 양성 비율 (%)"); ax.grid(alpha=.3)
+        ax.legend(fontsize=9)
+    fig.suptitle("보정 그림 — 점선 위 = 실제보다 낮게 예측, 아래 = 높게 예측 (탐색)", fontsize=12)
+    fig.tight_layout()
+    out = ROOT / f"docs/eda_05_calibration{SUFFIX}.png"
+    fig.savefig(out, dpi=150, bbox_inches="tight")
+    print(f"저장: {out.relative_to(ROOT)}\n")
 
 
 # ── 지표 ─────────────────────────────────────────────────────────────────────
@@ -419,7 +504,7 @@ if XGB_LOG:
     if any(r["멈춘 나무 수"] >= 2000 for r in XGB_LOG):
         print("  ※ 상한 2000 에 닿은 학습이 있다")
     print()
-print("2022년 학습 모델의 굽힘점 (사람 수 기준):")
+print(f"시점 검증({TIME}) 학습 모델의 굽힘점 (사람 수 기준):")
 for n, kv in knots.items():
     print(f"  {n}: {kv}")
 
