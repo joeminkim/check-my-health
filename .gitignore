@@ -1,5 +1,16 @@
 # 데이터: 용량 초과 + 국민건강영양조사 이용 서약상 재배포 불가
 data/
+# 슬래시 없는 쪽도 적는다. `data/` 는 **디렉터리만** 거르는데,
+# worktree 에서는 data 가 본 폴더를 가리키는 심볼릭 링크라 안 걸렸다
+# (python_modeling-dash/data -> ../python_modeling/data, 2026-12-15 발견).
+# 링크가 커밋되면 자료가 새지는 않지만(경로 문자열 23바이트), 저장소를 받은
+# 사람 쪽에서 깨진 링크가 되어 data/log 를 여는 코드가 그 자리에서 터진다.
+data
+
+# 지침서 사본: 질병관리청 PDF 를 그대로 옮긴 표라 재배포 금지에 걸린다.
+# 우리가 만든 변수 사전(data_dictionary*.csv)은 우리 산출물이라 남긴다.
+docs/knhanes_codebook_ch4.csv
+docs/knhanes_survey_years_ch3.csv
 
 # macOS
 .DS_Store
