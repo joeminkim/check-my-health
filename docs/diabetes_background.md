@@ -66,6 +66,27 @@
 - **국민건강영양조사:** 한 번 뽑은 피로만 판정한다. 그래서 공식 변수 `HE_DM_HbA1c`는 정확히 말하면 "진단"이 아니라 **"한 번의 검사에서 기준을 넘음"**이다.
 - 국가 통계(당뇨병 팩트시트 등)도 같은 방식이다. 면접에서 "진단 예측"이라고 하지 말고 "검사상 고혈당 예측"이라고 하는 게 정확하다.
 
+### 국가건강검진(일반건강검진)에서 재는 혈당 검사
+
+국민건강보험공단 안내와 보건복지부 고시 원문으로 확인했다 (2026-12-12 확인). 앱 결과 화면의 "공복혈당은 국가건강검진에 들어 있고, 가까운 의원에서도 공복혈당·당화혈색소를 볼 수 있어요" 문구의 근거다.
+
+| 문서 | 내용 | 공식 규정인가 |
+|---|---|---|
+| 건강보험공단 「일반건강검진」 안내 | 공통 검사항목: "혈액검사(혈색소, 공복혈당, AST, ALT, γ-GTP, 혈청크레아티닌, e-GFR)" | 아니오 (안내. 근거는 아래 고시) |
+| 같은 안내 | 대상: "지역세대주, 직장가입자, 20세이상 세대원과 피부양자, 20세~64세 의료급여수급권자". 주기: "매 2년마다 1회, 비사무직은 매년 실시" | 아니오 (안내) |
+| 같은 안내, 확진검사(병·의원) | 일반건강검진에서 당뇨병 질환의심자로 나온 사람: "진찰, 공복혈당검사, 당화혈색소검사" | 아니오 (안내) |
+| **「건강검진 실시기준」 [별표 1]** (보건복지부고시 제2026-6호, 시행 2026. 1. 7.) | 혈액검사 항목에 "공복혈당"이 있다. 당화혈색소는 열거돼 있지 않다 | **예 (고시)** |
+| **같은 고시 [별표 4의 별첨] 판정기준** | 공복혈당 정상A 100 미만 / 정상B(경계) 100–125 / 질환의심 126 이상 | **예 (고시)** |
+
+정리하면 다음과 같다.
+
+- **공복혈당은 기본 항목이다.** 사무직은 2년마다, 비사무직은 매년 잰다.
+- **당화혈색소는 기본 항목이 아니다.** 공복혈당이 126 이상이라 질환의심으로 나온 사람이 따로 받는 확진검사에만 들어 있다.
+  - "없다"는 문장이 원문에 있는 것은 아니다. 공단의 공통 항목과 성·연령별 표, 고시 [별표 1] 전체(7쪽)를 다 보고 열거돼 있지 않음을 확인한 것이다.
+  - '혈색소'(빈혈 검사)와 '당화혈색소'는 다른 항목이다.
+- **100–125(전단계)는 '정상B(경계)'로 나온다.** 이 구간에서 당화혈색소를 추가한다는 규정은 찾지 못했다. 그래서 국가검진만 받으면 전단계 중 당화혈색소로만 걸리는 사람은 보이지 않는다 (4절).
+- 대상을 "20세 이상 전원"으로 줄여 말하면 원문보다 넓다. 원문은 세대주·직장가입자와, 20세 이상 세대원·피부양자를 나눠 적는다.
+
 ## 3. 검사마다 보는 것이 다르다
 
 | 검사 | 무엇을 보나 | 장점 | 단점 |
@@ -182,6 +203,8 @@
 - 대한당뇨병학회. [당뇨병 진료지침 제9판 (2025)](https://diabetes.or.kr/bbs/download.php?code=guide&number=1522). 영문판: Kang S et al. [2025 Clinical Practice Guidelines for Diabetes Management in Korea](https://pmc.ncbi.nlm.nih.gov/articles/PMC12270580/). *Diabetes Metab J* 2025;49(4):582–783. doi:10.4093/dmj.2025.0469 (진단기준, 검사 권고, 110 / 6.1 선의 근거 연구)
 - Choi JH, Kang S et al. [Bridging Evidence and Practice: A Consensus Statement from the Korean Diabetes Association on Diabetes Screening, Pharmacological Treatment and Severe Diabetes](https://pmc.ncbi.nlm.nih.gov/articles/PMC12620687/). *Diabetes Metab J* 2025;49(6):1155–1177 (권고 4-2)
 - 대한당뇨병학회. [2019 당뇨병 진료지침](https://www.diabetes.or.kr/newsletter/2019/file/mail_190520_file1.pdf) (전단계 1·2단계의 예전 권고)
+- 국민건강보험공단. [일반건강검진 — 건강검진 실시안내](https://www.nhis.or.kr/nhis/healthin/wbhaca04500m01.do) (공통 검사항목, 대상·주기, 확진검사. 2026-12-12 확인)
+- 보건복지부. [건강검진 실시기준](https://www.law.go.kr/LSW/admRulLsInfoR.do?admRulSeq=2100000272270&chrClsCd=010201) (보건복지부고시 제2026-6호, 시행 2026. 1. 7.): [별표 1 일반건강검진 검사항목](https://law.go.kr/LSW/flDownload.do?flSeq=160922447), [별표 4의 별첨 검사항목별 판정기준](https://www.law.go.kr/LSW/flDownload.do?flSeq=160922929) (2026-12-12 확인)
 - American Diabetes Association. [Diagnosis and Classification of Diabetes: Standards of Care in Diabetes—2026](https://diabetesjournals.org/care/article/49/Supplement_1/S27/163926/2-Diagnosis-and-Classification-of-Diabetes)
 - Lee YH et al. [A Simple Screening Score for Diabetes for the Korean Population](https://care.diabetesjournals.org/content/35/8/1723). *Diabetes Care* 2012
 - [Development and Validation of an Undiagnosed Diabetes Screening Tool: KNHANES 2010–2016](https://doi.org/10.3390/healthcare9091138). *Healthcare* 2021
