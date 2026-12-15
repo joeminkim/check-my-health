@@ -15,6 +15,9 @@
                                             XGBoost 의 나무 수에 따른 log loss·AUROC (탐색)
       python3 eda/05_candidates.py --calib D1F D1C
                                             A·D1F·D1C 비교 + 2022 겹 밖 예측으로 정한 절편 보정을 2023 에 적용 (탐색)
+      python3 eda/05_candidates.py --dev24 D1C
+                                            2022–23 + 2024년 학습 절반(prep/data_dev24.py)으로 A·D1C 비교.
+                                            시점 검증은 2022–23 → 2024 학습 절반. 계획: docs/eval_plan_dev24.md
       EBM·XGBoost 는 interpret-core 0.7.8·xgboost 3.2.0 이 필요하다. 2026-12-13 에 프로젝트 환경
       (/opt/anaconda3, sklearn 1.9.1·numpy 2.4.6·pandas 3.0.5 그대로)에 깔았다. 그 전 실행은 같은 버전의 별도 환경.
 """
@@ -37,18 +40,27 @@ import data as D        # noqa: E402
 import features as F    # noqa: E402
 import model as M       # noqa: E402
 
+DEV24 = "--dev24" in sys.argv                      # 2022–23 + 2024년 학습 절반 — docs/eval_plan_dev24.md
+if DEV24 and {"--curve", "--rounds", "--calib"} & set(sys.argv):
+    sys.exit("--dev24 는 두 평가 비교만 한다")
+
 TOP, BOOT, SEED = 0.20, 2000, 0
 BANDS = [0, .05, .10, .15, .20, .30, 1.0]          # D-049 과 같은 보기용 경계 — 고르는 데 안 쓴다
 
 
 # ── 자료 ─────────────────────────────────────────────────────────────────────
-ch, y = D.load_cohort()
+if DEV24:
+    import data_dev24 as V                         # noqa: E402  test 절반은 이 안에서 버린다
+    ch, y = V.load_cohort()
+else:
+    ch, y = D.load_cohort()
 y = np.asarray(y)
 X = F.build(ch)
 keep = X["bmi"].notna().values                     # 체질량지수 결측 132명 제외 — D-047
 X, ch, y = X[keep].reset_index(drop=True), ch[keep].reset_index(drop=True), y[keep]
-if (len(X), int(y.sum())) != (9124, 1210):
-    raise ValueError(f"{len(X)}명 · 양성 {int(y.sum())}명 — 9,124·1,210 이어야 한다")
+WANT = (11477, 1547) if DEV24 else (9124, 1210)
+if (len(X), int(y.sum())) != WANT:
+    raise ValueError(f"{len(X)}명 · 양성 {int(y.sum())}명 — {WANT} 이어야 한다")
 Xp = M.prepare(X)
 if not np.array_equal(Xp.index.to_numpy(), np.arange(len(Xp))):
     raise ValueError("Xp 의 번호가 0..n-1 이 아니다 — TunedXGB 가 다른 사람을 집는다")
@@ -185,6 +197,8 @@ def fit(name, idx):
 # ── 학습 곡선 (탐색) ─────────────────────────────────────────────────────────
 folds = list(StratifiedGroupKFold(5, shuffle=True, random_state=SEED).split(Xp, strata, psu))
 tr22, te23 = np.where(year == 2022)[0], np.where(year == 2023)[0]
+TIME = "2022–23→2024" if DEV24 else "2022→2023"     # 판정에 쓰는 시점 검증
+trT, teT = (np.where(year <= 2023)[0], np.where(year == 2024)[0]) if DEV24 else (tr22, te23)
 
 # ── XGBoost 나무 수에 따른 log loss·AUROC (탐색) ─────────────────────────────
 # 안쪽에서 고른 설정으로 **멈추지 않고** 2000그루까지 쌓아, AUROC 로 멈춘 자리에서 log loss 가
@@ -298,7 +312,7 @@ if CURVE:
 
 # ── 두 평가 ──────────────────────────────────────────────────────────────────
 
-pred = {"교차검증": {}, "2022→2023": {}}
+pred = {"교차검증": {}, TIME: {}}
 knots = {}
 for name in MODELS:
     oof = np.full(len(y), np.nan)
@@ -308,14 +322,14 @@ for name in MODELS:
     if np.isnan(oof).any():
         raise ValueError(f"{name}: 겹 밖 예측이 비었다")
     pred["교차검증"][name] = oof
-    PHASE = f"{name.split()[0]} 2022 전체"
-    m22 = fit(name, tr22)
-    pred["2022→2023"][name] = m22.predict_proba(Xp.iloc[te23])[:, 1]
+    PHASE = f"{name.split()[0]} {TIME} 학습"
+    m22 = fit(name, trT)
+    pred[TIME][name] = m22.predict_proba(Xp.iloc[teT])[:, 1]
     if name.startswith("B"):
         st = m22.named_steps["준비"].named_transformers_["곡선"]
         knots[name] = {v: np.round(bs.t[st.degree:-st.degree], 2).tolist()
                        for v, bs in zip(M.CONT, st.bsplines_)}
-idx = {"교차검증": np.arange(len(y)), "2022→2023": te23}
+idx = {"교차검증": np.arange(len(y)), TIME: teT}
 
 
 # ── 지표 ─────────────────────────────────────────────────────────────────────
@@ -400,7 +414,7 @@ def short(n):
 pd.set_option("display.width", 200)
 print(f"대상 {len(y):,}명 · 양성 {int(y.sum()):,}명 · 조사구 {len(set(psu))}개\n")
 if XGB_LOG:
-    print("XGBoost 가 학습 자료 안에서 고른 설정 (교차검증 5겹, 그다음 2022년):")
+    print(f"XGBoost 가 학습 자료 안에서 고른 설정 (교차검증 5겹, 그다음 {TIME} 학습):")
     print(pd.DataFrame(XGB_LOG).to_string())
     if any(r["멈춘 나무 수"] >= 2000 for r in XGB_LOG):
         print("  ※ 상한 2000 에 닿은 학습이 있다")
@@ -422,7 +436,7 @@ for cand in [n for n in MODELS if n != "A 현행"]:
         d, lo, hi = boot_diff(ev, cand)
         r[f"{ev} 차이"], r[f"{ev} 95%"] = round(d, 4), f"[{lo:+.4f}, {hi:+.4f}]"
         r[f"{ev} 통과"] = lo > 0
-    r["교체 조건(둘 다 통과)"] = r["교차검증 통과"] and r["2022→2023 통과"]
+    r["교체 조건(둘 다 통과)"] = r["교차검증 통과"] and r[f"{TIME} 통과"]
     rows[cand] = r
 print(pd.DataFrame(rows).T.to_string())
 
