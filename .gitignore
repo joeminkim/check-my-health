@@ -7,11 +7,6 @@ data/
 # 사람 쪽에서 깨진 링크가 되어 data/log 를 여는 코드가 그 자리에서 터진다.
 data
 
-# 지침서 사본: 질병관리청 PDF 를 그대로 옮긴 표라 재배포 금지에 걸린다.
-# 우리가 만든 변수 사전(data_dictionary*.csv)은 우리 산출물이라 남긴다.
-docs/knhanes_codebook_ch4.csv
-docs/knhanes_survey_years_ch3.csv
-
 # macOS
 .DS_Store
 
