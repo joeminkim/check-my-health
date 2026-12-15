@@ -13,17 +13,35 @@
 /*
 
 !api
-!prep
 !public
 !pyproject.toml
 !.python-version
 
-# ── 되돌린 폴더 안에서 다시 빼는 것 ─────────────────────────────────────
-# **prep/data.py 를 보내지 않는다.** 원자료를 읽는 코드다. import 를 함수 안으로
-# 옮겨 API 가 불러오지 않게 했지만(D-056), **파일을 안 보내면 보장이 구조가 된다** —
+# ── prep/ 은 폴더째 보내지 않는다 ───────────────────────────────────────
+# 전에는 `!prep` 하나로 폴더를 통째로 되돌리고 prep/data.py 만 다시 뺐다.
+# 그러면 **prep/ 에 파일이 늘 때마다 배포 범위가 저절로 넓어진다.** 실제로
+# 그렇게 됐다 — 2024년 자료를 읽는 data_dev24.py 와 split_hn24.py 가 들어오자
+# 아무도 손대지 않았는데 배포 꾸러미에 딸려 갔다. 바뀐 파일이 없어도 배포되는
+# 것은 바뀐 것이다. check_bundle 의 "목록에 없는 파일은 올라가지 않는다" 가 잡았다.
+#
+# 그래서 models/ · checks/ 와 같은 방식으로 바꾼다 — 폴더를 되돌린 뒤 안을 다시
+# 막고, 보낼 파일만 되돌린다. 앞으로 prep/ 에 뭘 더해도 저절로 올라가지 않는다.
+# 빠뜨리면 배포가 깨지지만, 그건 검산이 잡고 조용히 새지 않는다.
+#
+# 보내는 넷은 서버가 실제로 부르는 것이다.
+#   api/index.py → app_input · model · store
+#   app_input.py → features · model
+#   model.py     → features
+# **data.py 는 보내지 않는다.** 원자료를 읽는 코드다. import 를 함수 안으로 옮겨
+# API 가 불러오지 않게 했지만(D-056), 파일을 안 보내면 보장이 구조가 된다 —
 # 읽는 코드가 없으면 읽을 수가 없다. prep/model.py 의 cohort() 는 이 파일을
 # 함수 안에서 import 하므로, 배포에서 그것을 부르면 ImportError 로 멈춘다. 맞는 동작이다.
-prep/data.py
+!prep
+prep/*
+!prep/features.py
+!prep/model.py
+!prep/app_input.py
+!prep/store.py
 
 # 컴파일 캐시. Vercel 기본 제외에 없어서 그냥 올라간다.
 __pycache__/
