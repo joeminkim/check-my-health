@@ -25,6 +25,9 @@
       python3 eda/05_candidates.py --uric B3 B5 D1C
                                             정답을 고요산혈증(요산 7.0 이상)으로 바꿔 A·B3·B5·D1C 비교 (2022–23).
                                             규칙: prediction_targets.md 5절
+      python3 eda/05_candidates.py --uric [--dm-cohort] [--dev24] B3
+                                            --dm-cohort: 사람은 당뇨 모델 대상 그대로, 정답만 요산
+                                            --dev24: 2024년 학습 절반을 더한다
       EBM·XGBoost 는 interpret-core 0.7.8·xgboost 3.2.0 이 필요하다. 2026-12-13 에 프로젝트 환경
       (/opt/anaconda3, sklearn 1.9.1·numpy 2.4.6·pandas 3.0.5 그대로)에 깔았다. 그 전 실행은 같은 버전의 별도 환경.
 """
@@ -51,32 +54,39 @@ DEV24 = "--dev24" in sys.argv                      # 2022–23 + 2024년 학습 
 URIC = "--uric" in sys.argv                        # 정답을 고요산혈증(요산 7.0 이상)으로 — prediction_targets.md 5절
 if DEV24 and "--calib" in sys.argv:
     sys.exit("--dev24 에서는 --calib 를 쓰지 않는다")
-if URIC and DEV24:
-    sys.exit("--uric 는 2022–23년만 쓴다")
-SUFFIX = "_dev24" if DEV24 else ("_uric" if URIC else "")                 # 그림 파일 이름 — 기존 그림을 덮어쓰지 않는다
+DMCOHORT = "--dm-cohort" in sys.argv               # --uric 에서 사람은 당뇨 모델 대상 그대로, 정답만 요산
+SUFFIX = ("_uric" if URIC else "") + ("_dev24" if DEV24 else "")                 # 그림 파일 이름 — 기존 그림을 덮어쓰지 않는다
 
 TOP, BOOT, SEED = 0.20, 2000, 0
 BANDS = [0, .05, .10, .15, .20, .30, 1.0]          # D-049 과 같은 보기용 경계 — 고르는 데 안 쓴다
 
 
 # ── 자료 ─────────────────────────────────────────────────────────────────────
-if URIC:                                           # eda/11_uric_baseline.py 와 같은 대상
-    ch = D.load()
-    ch = ch[(ch.age >= 19) & ch.he_dprg.isna() & ch.he_uacid.notna()].reset_index(drop=True)
-    y = (ch.he_uacid >= 7.0).astype(int).values
-elif DEV24:
+if DEV24:
     import data_dev24 as V                         # noqa: E402  test 절반은 이 안에서 버린다
-    ch, y = V.load_cohort()
+SRC = V if DEV24 else D
+if URIC and not DMCOHORT:                          # eda/11_uric_baseline.py 와 같은 대상
+    ch = SRC.load()
+    ch = ch[(ch.age >= 19) & ch.he_dprg.isna() & ch.he_uacid.notna()].reset_index(drop=True)
 else:
-    ch, y = D.load_cohort()
+    ch, y = SRC.load_cohort()
+    if URIC:                                       # 당뇨 대상 그대로 — 요산을 안 잰 사람만 뺀다
+        print(f"당뇨 대상 중 요산 없음: {int(ch.he_uacid.isna().sum())}명")
+        ch = ch[ch.he_uacid.notna()].reset_index(drop=True)
+if URIC:
+    y = (ch.he_uacid >= 7.0).astype(int).values
 y = np.asarray(y)
 X = F.build(ch)
 keep = X["bmi"].notna().values                     # 체질량지수 결측 132명 제외 — D-047
 if URIC:
-    keep = keep & X[M.BIN].notna().all(axis=1).values   # 고혈압·이상지질 진단 답이 빈 사람 제외
+    print(f"고혈압·이상지질 진단 답이 빈 사람: {int((keep & X[M.BIN].isna().any(axis=1).values).sum())}명 (제외)")
+    keep = keep & X[M.BIN].notna().all(axis=1).values
 X, ch, y = X[keep].reset_index(drop=True), ch[keep].reset_index(drop=True), y[keep]
-WANT = (10640, 984) if URIC else (11477, 1547) if DEV24 else (9124, 1210)
-if (len(X), int(y.sum())) != WANT:
+WANT = {(False, False, False): (9124, 1210), (False, False, True): (11477, 1547),
+        (True, False, False): (10640, 984)}.get((URIC, DMCOHORT, DEV24))
+if WANT is None:
+    print(f"(기대값 없음 — 처음 도는 조합) {len(X):,}명 · 양성 {int(y.sum()):,}명")
+elif (len(X), int(y.sum())) != WANT:
     raise ValueError(f"{len(X)}명 · 양성 {int(y.sum())}명 — {WANT} 이어야 한다")
 Xp = M.prepare(X)
 if not np.array_equal(Xp.index.to_numpy(), np.arange(len(Xp))):
