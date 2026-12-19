@@ -807,7 +807,12 @@ function intentArea(){
 function resultArea(){
   /* 질병 이름을 문구에 박지 않는다. **서버가 준 라벨을 목록으로 채운다** —
      질환이 늘어도 이 줄은 고치지 않는다 (계약 6절). */
-  const 보임 = 결과카드.filter(c => c.status === "ok").map(c => c.label);
+  /* **숫자가 실제로 찍히는 카드만** 보이는 것으로 센다. `status === "ok"` 로
+     세면 확률을 숨긴 카드(70세 이상 여성 요산)가 여기 들어가서, 머리줄이
+     "요산 결과만 알려드릴게요" 라고 약속해 놓고 그 카드에는 숫자가 없다.
+     숨긴 카드는 양쪽 어디에도 넣지 않는다 — 막힌 것도 아니기 때문이다. */
+  const 보임 = 결과카드.filter(c => c.status === "ok" && c.probability !== null)
+                      .map(c => c.label);
   const 막힘 = 결과카드.filter(c => c.status !== "ok").map(c => c.label);
   const 머리 = !막힘.length ? "" : say("알려주셔서 고마워요." + (보임.length
     ? ` ${esc(막힘.join(" · "))} 결과는 보여드릴 수 없어서, ${esc(보임.join(" · "))} 결과만 알려드릴게요.`

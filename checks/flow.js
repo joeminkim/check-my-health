@@ -284,5 +284,19 @@ chk("서버가 보낸 숨김 사유를 찍지 않는다", !h.includes("만 70세
 chk("숨겨도 막힌 것처럼 보이지 않는다", !h.includes('class="out off"'),
     "적용 대상이 아닌 것과 숫자를 안 보이는 것은 다르다");
 
+// 머리줄이 숨긴 카드를 "보여드릴게요" 쪽에 넣으면 **약속하고 안 지킨다.**
+globalThis.내보냄.result([
+  {id:"dm", label:"혈당", status:"ineligible", probability:null,
+   reason:"이미 당뇨병 진단을 …", notice:null},
+  {id:"lipid", label:"혈중 지질", status:"ok", probability:0.364,
+   reason:null, notice:"dm_annual_lipid"},
+  {id:"uric", label:"요산", status:"ok", probability:null, reason:null, notice:null},
+]); 뜸흘리기();
+h = 그린것();
+chk("머리줄이 숨긴 카드를 보여준다고 하지 않는다",
+    h.includes("혈중 지질 결과만 알려드릴게요") && !h.includes("요산 결과만"),
+    "숫자가 없는 카드를 약속하면 안 된다");
+chk("그래도 요산 카드는 그려진다", 셈(h, 'class="crit"') === 2 && h.includes("7.0mg/dL"));
+
 console.log(`\n${ok}/${ok + bad} 통과`);
 process.exit(bad ? 1 : 0);
