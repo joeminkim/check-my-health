@@ -1,0 +1,138 @@
+{
+  "name": "uric_risk_v1",
+  "정답": "혈중 요산(HE_Uacid) 7.0 mg/dL 이상, 남녀 공통 — 질병관리청 정의",
+  "모델": "B3 — 나이·BMI 3차 스플라인(굽힘점 3개) 로지스틱, C=1.0",
+  "만든 날": "2026-12-19",
+  "저장할 때의 HEAD": "cf7f688",
+  "학습 코드 해시": {
+    "prep/data.py": "5469f20e45d2",
+    "prep/features.py": "36739c729c54",
+    "prep/model.py": "1f0459235091",
+    "prep/uric_model.py": "4ae570021054"
+  },
+  "학습한 사람": 10640,
+  "양성": 984,
+  "입력": [
+    "age",
+    "bmi",
+    "sex",
+    "htn_dx",
+    "htn_med",
+    "dyslip_dx",
+    "dyslip_med",
+    "smoking",
+    "dm_family",
+    "binge",
+    "drink_week"
+  ],
+  "굽힘점": {
+    "age": [
+      19.0,
+      55.0,
+      80.0
+    ],
+    "bmi": [
+      12.4619,
+      23.7451,
+      47.9567
+    ]
+  },
+  "나이 상한": 80,
+  "모름 값": -1.0,
+  "모델이 보는 열": 33,
+  "평균 예측확률": 0.092452,
+  "검산용 입력": [
+    {
+      "age": 19,
+      "bmi": 12.5,
+      "sex": 1,
+      "htn_dx": 0,
+      "htn_med": 0,
+      "dyslip_dx": 0,
+      "dyslip_med": 0,
+      "smoking": 0.0,
+      "dm_family": 0.0,
+      "binge": 1.0,
+      "drink_week": 1.0
+    },
+    {
+      "age": 80,
+      "bmi": 48.0,
+      "sex": 2,
+      "htn_dx": 1,
+      "htn_med": 1,
+      "dyslip_dx": 1,
+      "dyslip_med": 1,
+      "smoking": 2.0,
+      "dm_family": 1.0,
+      "binge": 5.0,
+      "drink_week": 6.0
+    },
+    {
+      "age": 50,
+      "bmi": 24.0,
+      "sex": 1,
+      "htn_dx": 0,
+      "htn_med": 0,
+      "dyslip_dx": 0,
+      "dyslip_med": 0,
+      "smoking": -1.0,
+      "dm_family": -1.0,
+      "binge": -1.0,
+      "drink_week": -1.0
+    },
+    {
+      "age": 35,
+      "bmi": 22.0,
+      "sex": 2,
+      "htn_dx": 1,
+      "htn_med": 0,
+      "dyslip_dx": 0,
+      "dyslip_med": 0,
+      "smoking": 1.0,
+      "dm_family": 0.0,
+      "binge": 2.0,
+      "drink_week": 2.0
+    },
+    {
+      "age": 65,
+      "bmi": 27.5,
+      "sex": 1,
+      "htn_dx": 0,
+      "htn_med": 0,
+      "dyslip_dx": 1,
+      "dyslip_med": 1,
+      "smoking": 2.0,
+      "dm_family": 1.0,
+      "binge": 3.0,
+      "drink_week": 4.0
+    },
+    {
+      "age": 45,
+      "bmi": 30.0,
+      "sex": 2,
+      "htn_dx": 0,
+      "htn_med": 0,
+      "dyslip_dx": 0,
+      "dyslip_med": 0,
+      "smoking": 0.0,
+      "dm_family": -1.0,
+      "binge": 4.0,
+      "drink_week": 5.0
+    }
+  ],
+  "검산용 기대 확률": [
+    0.091836760289,
+    0.082050881809,
+    0.238727928407,
+    0.011863172623,
+    0.118590494573,
+    0.061578338303
+  ],
+  "버전": {
+    "sklearn": "1.9.1",
+    "numpy": "2.4.6",
+    "pandas": "3.0.5"
+  },
+  "성적은 이 모델의 것이 아니다": "전원을 보고 학습했으므로 2022-2023년의 누구로도 채점할 수 없다. 같은 입력·같은 전처리의 교차검증 값을 성적으로 쓴다 — python3 eda/05_candidates.py --uric B3 (prediction_targets.md 5절)."
+}
