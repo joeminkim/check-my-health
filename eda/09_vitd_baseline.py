@@ -7,10 +7,13 @@
 비교 두 가지. 각 쌍은 같은 사람·같은 겹을 쓴다.
   · 로지스틱 — 나이·성별  vs  당뇨 앱의 입력 11개 (prep/model.py ELEVEN)
   · 부스팅   — 나이·성별  vs  prep/features.py 가 만드는 입력 18개 전부 (결측 그대로)
-평가: 2022–23 5겹 교차검증, 그리고 2022 학습 → 2023 채점.
+평가: 5겹 교차검증, 그리고 2022 학습 → 2023 채점 (--dev24 는 아래 실행 참고).
 차이의 95% 구간은 같은 사람을 다시 뽑는 부트스트랩 1,000번.
 
-실행:  python3 eda/09_vitd_baseline.py
+실행:  python3 eda/09_vitd_baseline.py           2022–23년
+      python3 eda/09_vitd_baseline.py --dev24   + 2024년 학습 절반 (prep/data_dev24.py, 당뇨 때와 같은 방식)
+            교차검증은 합친 자료로, 시점 검증은 2022–23 → 2024 학습 절반.
+            2024년은 40세 이상만 비타민D를 쟀다 — 비교용으로 2022→2023 의 40세 이상도 낸다.
 """
 import sys
 from pathlib import Path
@@ -27,8 +30,13 @@ import model as M                                  # noqa: E402
 
 CUT = 12.0
 SEED = 0
+DEV24 = "--dev24" in sys.argv
 
-d = D.load()
+if DEV24:
+    import data_dev24 as V                         # noqa: E402  test 절반은 이 안에서 버린다
+    d = V.load()
+else:
+    d = D.load()
 d = d[(d.age >= 19) & d.he_dprg.isna() & d.he_d3.notna()].reset_index(drop=True)
 X = F.build(d)
 keep = (X.bmi.notna() & X[M.BIN].notna().all(axis=1)).values   # 고혈압·이상지질 진단이 빈 2명 제외
@@ -37,7 +45,7 @@ y = ((d.he_d3 + d.he_d2.fillna(0)) < CUT).astype(int).values
 year = d.year.values
 
 print(f"대상 {len(y):,}명 · 결핍 {y.sum():,}명 ({y.mean():.1%})")
-for yr in (2022, 2023):
+for yr in sorted(set(year)):
     m = year == yr
     print(f"  {yr}: {m.sum():,}명 · 결핍 {y[m].sum():,}명 ({y[m].mean():.1%})")
 
@@ -82,7 +90,12 @@ for kind, ((mk0, px0), (mk1, px1), name) in PAIRS.items():
     p1 = cross_val_predict(mk1(), px1(X), y, cv=cv, method="predict_proba")[:, 1]
     report("교차검증", y, p0, p1, name)
 
-    tr, te = year == 2022, year == 2023
-    q0 = mk0().fit(px0(X[tr]), y[tr]).predict_proba(px0(X[te]))[:, 1]
-    q1 = mk1().fit(px1(X[tr]), y[tr]).predict_proba(px1(X[te]))[:, 1]
-    report("2022→2023", y[te], q0, q1, name)
+    old40 = (year == 2023) & (X.age >= 40).values
+    splits = [("2022→2023", year == 2022, year == 2023)]
+    if DEV24:
+        splits += [("2022→2023 40+", year == 2022, old40),
+                   ("22–23→2024", year < 2024, year == 2024)]
+    for title, tr, te in splits:
+        q0 = mk0().fit(px0(X[tr]), y[tr]).predict_proba(px0(X[te]))[:, 1]
+        q1 = mk1().fit(px1(X[tr]), y[tr]).predict_proba(px1(X[te]))[:, 1]
+        report(title, y[te], q0, q1, name)
