@@ -22,6 +22,9 @@
       python3 eda/05_candidates.py --dev24 --rounds          D1C 나무 수 곡선 (탐색)
       python3 eda/05_candidates.py --dev24 --curve B3 "C EBM(상호0,칸1024)" D1C   학습 곡선 (탐색)
                                             그림은 docs/eda_05_*_dev24.png 로 따로 저장한다
+      python3 eda/05_candidates.py --uric B3 B5 D1C
+                                            정답을 고요산혈증(요산 7.0 이상)으로 바꿔 A·B3·B5·D1C 비교 (2022–23).
+                                            규칙: prediction_targets.md 5절
       EBM·XGBoost 는 interpret-core 0.7.8·xgboost 3.2.0 이 필요하다. 2026-12-13 에 프로젝트 환경
       (/opt/anaconda3, sklearn 1.9.1·numpy 2.4.6·pandas 3.0.5 그대로)에 깔았다. 그 전 실행은 같은 버전의 별도 환경.
 """
@@ -45,16 +48,23 @@ import features as F    # noqa: E402
 import model as M       # noqa: E402
 
 DEV24 = "--dev24" in sys.argv                      # 2022–23 + 2024년 학습 절반 — docs/eval_plan_dev24.md
+URIC = "--uric" in sys.argv                        # 정답을 고요산혈증(요산 7.0 이상)으로 — prediction_targets.md 5절
 if DEV24 and "--calib" in sys.argv:
     sys.exit("--dev24 에서는 --calib 를 쓰지 않는다")
-SUFFIX = "_dev24" if DEV24 else ""                 # 그림 파일 이름 — 기존 그림을 덮어쓰지 않는다
+if URIC and DEV24:
+    sys.exit("--uric 는 2022–23년만 쓴다")
+SUFFIX = "_dev24" if DEV24 else ("_uric" if URIC else "")                 # 그림 파일 이름 — 기존 그림을 덮어쓰지 않는다
 
 TOP, BOOT, SEED = 0.20, 2000, 0
 BANDS = [0, .05, .10, .15, .20, .30, 1.0]          # D-049 과 같은 보기용 경계 — 고르는 데 안 쓴다
 
 
 # ── 자료 ─────────────────────────────────────────────────────────────────────
-if DEV24:
+if URIC:                                           # eda/11_uric_baseline.py 와 같은 대상
+    ch = D.load()
+    ch = ch[(ch.age >= 19) & ch.he_dprg.isna() & ch.he_uacid.notna()].reset_index(drop=True)
+    y = (ch.he_uacid >= 7.0).astype(int).values
+elif DEV24:
     import data_dev24 as V                         # noqa: E402  test 절반은 이 안에서 버린다
     ch, y = V.load_cohort()
 else:
@@ -62,8 +72,10 @@ else:
 y = np.asarray(y)
 X = F.build(ch)
 keep = X["bmi"].notna().values                     # 체질량지수 결측 132명 제외 — D-047
+if URIC:
+    keep = keep & X[M.BIN].notna().all(axis=1).values   # 고혈압·이상지질 진단 답이 빈 사람 제외
 X, ch, y = X[keep].reset_index(drop=True), ch[keep].reset_index(drop=True), y[keep]
-WANT = (11477, 1547) if DEV24 else (9124, 1210)
+WANT = (10640, 984) if URIC else (11477, 1547) if DEV24 else (9124, 1210)
 if (len(X), int(y.sum())) != WANT:
     raise ValueError(f"{len(X)}명 · 양성 {int(y.sum())}명 — {WANT} 이어야 한다")
 Xp = M.prepare(X)
