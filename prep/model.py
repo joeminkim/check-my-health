@@ -133,25 +133,43 @@ def cohort():
     X = F.build(ch)
     keep = X["bmi"].notna().values
     X, y = X[keep].reset_index(drop=True), y[keep]
-    assert len(X) == 9124 and int(y.sum()) == 1210, f"{len(X)}명 · 양성 {int(y.sum())}명"
-    assert X.age.max() <= AGE_CAP, f"나이 최댓값 {X.age.max()} — 상한 {AGE_CAP} 가 틀렸다"
-    assert BMI_RANGE[0] <= X.bmi.min() and X.bmi.max() <= BMI_RANGE[1], \
-        f"체질량지수 {X.bmi.min():.2f}~{X.bmi.max():.2f} — 못 박은 {BMI_RANGE} 밖이다"
-    for v in CONT + BIN:
-        assert X[v].isna().sum() == 0, f"{v} 에 결측이 있다"
-    for v, cs in CATS.items():
-        extra = set(X[v].dropna().unique()) - set(cs)
-        assert not extra, f"{v} 에 못 박은 보기 밖의 값: {sorted(extra)}"
+    if (len(X), int(y.sum())) != (9124, 1210):          # assert 는 python -O 가 지운다
+        raise RuntimeError(f"{len(X)}명 · 양성 {int(y.sum())}명 — "
+                           f"9,124명 · 양성 1,210명 이어야 한다")
+    check_inputs(X)
     return X, y
 
 
-def fit_full(cols=ELEVEN):
-    X, y = cohort()
+def check_inputs(X) -> None:
+    """`features.build()` 의 결과가 못 박은 범위·보기 안인지 본다. **타깃과 무관하다** —
+    어느 질환의 코호트든 같은 열을 같은 규칙으로 만들기 때문에 여기서 함께 확인한다.
+
+    `assert` 를 쓰지 않는다 — `python -O` 가 assert 를 지워 검산이 통째로 사라진다.
+    """
+    if X.age.max() > AGE_CAP:
+        raise ValueError(f"나이 최댓값 {X.age.max()} — 상한 {AGE_CAP} 가 틀렸다")
+    if not (BMI_RANGE[0] <= X.bmi.min() and X.bmi.max() <= BMI_RANGE[1]):
+        raise ValueError(f"체질량지수 {X.bmi.min():.2f}~{X.bmi.max():.2f} — "
+                         f"못 박은 {BMI_RANGE} 밖이다")
+    for v in CONT + BIN:
+        if X[v].isna().sum():
+            raise ValueError(f"{v} 에 결측이 {int(X[v].isna().sum())}개 있다")
+    for v, cs in CATS.items():
+        extra = set(X[v].dropna().unique()) - set(cs)
+        if extra:
+            raise ValueError(f"{v} 에 못 박은 보기 밖의 값: {sorted(extra)}")
+
+
+def fit_full(cols=ELEVEN, cohort_fn=cohort):
+    X, y = cohort_fn()
     return make(cols).fit(prepare(X, cols), y), X, y
 
 
 # 모델을 결정하는 파일 셋. 이 셋이 같으면 같은 모델이 나온다.
+# **타깃이 바뀌면 이 셋도 바뀐다** — 정답을 만드는 파일이 달라지기 때문이다.
+# 그래서 save() 가 인자로 받는다. 기본값은 당뇨.
 CODE = ["prep/data.py", "prep/features.py", "prep/model.py"]
+SCORES_AT = "eda/04_baseline.ipynb"          # 교차검증 성적이 적힌 곳
 
 
 def _git():
@@ -173,15 +191,15 @@ def _sklearn_version():
         return "없음"
 
 
-def _code_hash():
+def _code_hash(code=CODE):
     """학습 코드의 내용 해시. 커밋 순서와 무관하게 '무엇으로 만들었나'를 가리킨다."""
-    return {f: hashlib.sha256((HERE / f).read_bytes()).hexdigest()[:12] for f in CODE}
+    return {f: hashlib.sha256((HERE / f).read_bytes()).hexdigest()[:12] for f in code}
 
 
-def save(name=NAME, cols=ELEVEN):
+def save(name=NAME, cols=ELEVEN, cohort_fn=cohort, code=CODE, scores_at=SCORES_AT):
     import joblib
     STORE.mkdir(exist_ok=True)
-    pipe, X, y = fit_full(cols)
+    pipe, X, y = fit_full(cols, cohort_fn)
     p = pipe.predict_proba(prepare(X, cols))[:, 1]
 
     jl = STORE / f"{name}.joblib"
@@ -195,7 +213,7 @@ def save(name=NAME, cols=ELEVEN):
         "name": name,
         "만든 날": str(date.today()),
         "저장할 때의 HEAD": _git(),
-        "학습 코드 해시": _code_hash(),
+        "학습 코드 해시": _code_hash(code),
         "학습한 사람": int(len(X)),
         "양성": int(y.sum()),
         "입력": list(cols),
@@ -217,7 +235,7 @@ def save(name=NAME, cols=ELEVEN):
         "성적은 이 모델의 것이 아니다": (
             "전원을 보고 학습했으므로 2022-2023년의 누구로도 채점할 수 없다. "
             "같은 입력·같은 전처리로 돌린 교차검증 값을 성적으로 쓴다 — "
-            "숫자는 eda/04_baseline.ipynb 에 있다."),
+            f"숫자는 {scores_at} 에 있다."),
     }
     (STORE / f"{name}.json").write_text(
         json.dumps(meta, ensure_ascii=False, indent=2) + "\n")
