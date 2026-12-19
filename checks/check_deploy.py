@@ -152,9 +152,29 @@ chk("그 객체가 실제로 있다", hasattr(importlib.import_module(mod), obj)
 pv = (ROOT / ".python-version").read_text().strip() if (ROOT / ".python-version").exists() else None
 chk("파이썬 버전을 못 박았다", pv in ("3.12", "3.13", "3.14"), f"({pv})")
 
-onnx = ROOT / "models" / "dm_risk_v1.onnx"
-chk("배포에 가는 모델 파일이 있다", onnx.exists(),
-    f"({onnx.stat().st_size:,} bytes)" if onnx.exists() else "없다")
+# **등록된 모델을 전부 본다.** 하나만 보면 다른 모델이 번들에 안 들어가거나 바뀐 것을
+# 못 잡는다 — 지금 API 는 당뇨만 부르지만 지질·요산 파일도 함께 올라간다
+# (docs/api_contract_cards.md 9절).
+#
+# `.joblib` 은 **일부러 확인하지 않는다.** 배포에 sklearn 이 없어 되읽을 수 없고,
+# 그래서 번들에도 보내지 않는다. 여기서 보는 것은 ONNX 와 그 메타데이터 둘뿐이다.
+import json as _json
+
+for 이름 in ("dm_risk_v1", "lipid_risk_v1", "uric_risk_v1"):
+    onnx, meta = ROOT / "models" / f"{이름}.onnx", ROOT / "models" / f"{이름}.json"
+    둘다 = onnx.exists() and meta.exists()
+    chk(f"{이름} 의 onnx·json 이 번들에 있다", 둘다,
+        f"({onnx.stat().st_size:,} bytes)" if 둘다 else "없다")
+    if not 둘다:
+        continue
+    m = _json.loads(meta.read_text())
+    cols = m["입력"]
+    got = M.onnx_predict(onnx, M.check_rows(cols), cols)
+    try:
+        off = M.verify_probabilities(got, m["검산용 기대 확률"], len(got), 1e-6, 이름)
+        chk(f"{이름} 이 저장된 기대 확률을 재현한다", True, f"(차이 {off:.1e} · 입력 {len(cols)}칸)")
+    except ValueError as e:
+        chk(f"{이름} 이 저장된 기대 확률을 재현한다", False, f"({e})")
 
 # **"무엇이 올라가나" 는 여기서 보지 않는다.** 업로드가 빌드보다 먼저이므로
 # 그때는 이미 다 올라가 있고, `.vercelignore` 자체가 배포에 없어서 읽을 수도 없다.

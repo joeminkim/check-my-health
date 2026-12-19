@@ -57,6 +57,10 @@ __pycache__/
 models/*
 !models/dm_risk_v1.onnx
 !models/dm_risk_v1.json
+!models/lipid_risk_v1.onnx
+!models/lipid_risk_v1.json
+!models/uric_risk_v1.onnx
+!models/uric_risk_v1.json
 
 !checks
 checks/*

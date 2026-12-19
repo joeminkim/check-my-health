@@ -80,7 +80,9 @@ chk("컴파일 캐시(.pyc)를 보내지 않는다", not [f for f in 올라감 i
 # 새 CSS·JS 를 추가할 때는 이 목록에도 같이 적는다. 적는 것을 잊으면 검산이 막는다.
 보낼것 = {"api/index.py", "prep/app_input.py", "prep/model.py", "prep/features.py",
           "prep/store.py",
-          "models/dm_risk_v1.onnx", "models/dm_risk_v1.json", "pyproject.toml",
+          "models/dm_risk_v1.onnx", "models/dm_risk_v1.json",
+          "models/lipid_risk_v1.onnx", "models/lipid_risk_v1.json",
+          "models/uric_risk_v1.onnx", "models/uric_risk_v1.json", "pyproject.toml",
           "public/index.html", ".python-version", "checks/check_deploy.py"}
 
 못가는것 = sorted(보낼것 - set(올라감))
