@@ -29,16 +29,16 @@
 ## 코드를 바꾼 뒤 돌릴 검산
 
 ```
-python3 checks/check_no_leakage.py     # 12/12
+python3 checks/check_no_leakage.py     # 15/15
 python3 checks/check_model_load.py     # 8/8   (python3 -O 로도 같아야 한다)
 python3 checks/check_app_path.py       # 21/21
 python3 checks/check_drink_recode.py   # 8/8
 python3 checks/check_onnx.py           # 8/8
 python3 checks/check_eligibility.py    # 7/7
 python3 checks/check_dev24.py          # 7/7   (2024년 학습 절반 · -O 로도 같아야 한다)
-python3 checks/check_api.py            # 61/61
-python3 checks/check_deploy.py         # 10/10 (배포 번들만으로 · 빌드 때)
-python3 prep/app_input.py              # 34/34
+python3 checks/check_api.py            # 77/77
+python3 checks/check_deploy.py         # 18/18 (배포 번들만으로 · 빌드 때)
+python3 prep/app_input.py              # 44/44
 ```
 
 - 숫자나 사실을 보고하기 전에 그 명령을 직접 돌린다. 반올림된 표시값을 기대값으로 쓰지 않는다.
