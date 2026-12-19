@@ -90,13 +90,20 @@ def target(d):
     return axes(d).any(axis=1).astype(int)
 
 
-def load_cohort():
-    """분석 대상과 정답을 함께 돌려준다. 연도별 인원과 양성 수까지 확인한다."""
-    d = D.load()                                        # 연도 확인은 load() 안에서 한다
+def load_cohort(loader=None, expect=None):
+    """분석 대상과 정답을 함께 돌려준다. 연도별 인원과 양성 수까지 확인한다.
+
+    `loader` 로 원자료를 어디서 읽을지 바꾼다. 기본은 `data.load`(2022–23년)이고,
+    `data_dev24.load` 를 주면 2024년 학습 절반이 더해진다 — test 절반은 그 안에서
+    버려진다. **2024년 경로를 여기 적지 않는 이유**는 정책이 경로를 쓸 수 있는 파일을
+    못 박아 두었기 때문이다 (docs/test_set_policy.md "실수를 막는 방법").
+    """
+    d = (loader or D.load)()                            # 연도 확인은 load() 안에서 한다
     c = d[cohort_mask(d)].copy()
     y = target(c)
-    if EXPECT is not None:
-        for year, (n_want, pos_want) in EXPECT.items():
+    expect = EXPECT if expect is None else expect
+    if expect is not None:
+        for year, (n_want, pos_want) in expect.items():
             n, p = int((c.year == year).sum()), int(y[c.year == year].sum())
             if (n, p) != (n_want, pos_want):            # assert 금지 — -O 에서 사라진다
                 raise RuntimeError(
