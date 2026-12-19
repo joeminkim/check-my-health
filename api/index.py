@@ -56,18 +56,25 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
 STATE: dict = {"ready": False, "why": "아직 시작하지 않았다", "meta": None, "load_ms": None}
 
 
-def _warm() -> None:
-    """모델을 올리고 **검산한다.** 통과하기 전에는 준비 완료라고 하지 않는다.
+# 카드별 준비 상태. **한 모델이 죽어도 나머지 카드는 돈다** — 계약 4절.
+모델: dict = {}         # 카드 id → {"ok", "why", "meta", "onnx", "ms"}
+
+
+def _검산(이름: str) -> dict:
+    """모델 하나를 올리고 **검산한다.** 통과하기 전에는 준비 완료라고 하지 않는다.
 
     검사하는 것은 "정해진 입력 여섯 줄에서 저장 당시와 같은 확률이 나오는가" 다.
     원자료가 없어도 되도록 합성 입력을 쓴다 — 검산용 여섯 줄은 보기 목록에서
     만든 것이고 실제 사람이 아니다 (D-051).
     """
     t0 = time.perf_counter()
+    onnx = ROOT / "models" / f"{이름}.onnx"
+    def 끝(**kw):
+        return {"onnx": onnx, "ms": round((time.perf_counter() - t0) * 1000, 1), **kw}
     try:
-        meta = M.load_meta()
-        if not ONNX.exists():
-            raise FileNotFoundError(f"{ONNX.name} 이 없다")
+        meta = M.load_meta(이름)
+        if not onnx.exists():
+            raise FileNotFoundError(f"{onnx.name} 이 없다")
         for k in ("입력", "검산용 입력", "검산용 기대 확률"):
             if k not in meta:
                 raise ValueError(f"메타데이터에 '{k}' 가 없다 — 검산할 수 없다")
@@ -79,15 +86,28 @@ def _warm() -> None:
         # **`load()` 와 같은 함수를 쓴다.** 전에는 비슷한 코드를 베껴 썼고,
         # 베낀 쪽의 결함(NaN 이면 통과)까지 함께 옮겨졌다 — D-057.
         off = M.verify_probabilities(
-            M.onnx_predict(ONNX, pd.DataFrame(rows), cols),
-            meta["검산용 기대 확률"], n, TOL, "시작 검산")
-        STATE.update(ready=True, why=None, meta=meta,
-                     load_ms=round((time.perf_counter() - t0) * 1000, 1))
-        log.info("모델 준비 완료 %sms · 검산 최대 차이 %.2e", STATE["load_ms"], off)
+            M.onnx_predict(onnx, pd.DataFrame(rows), cols),
+            meta["검산용 기대 확률"], n, TOL, f"{이름} 시작 검산")
+        return 끝(ok=True, why=None, meta=meta, off=off)
     except Exception as e:                                   # noqa: BLE001
-        STATE.update(ready=False, why=f"{type(e).__name__}: {e}",
-                     load_ms=round((time.perf_counter() - t0) * 1000, 1))
-        log.error("모델 준비 실패 %sms · %s", STATE["load_ms"], STATE["why"])
+        return 끝(ok=False, why=f"{type(e).__name__}: {e}", meta=None, off=None)
+
+
+def _warm() -> None:
+    """등록된 카드를 돌며 검산한다. **개수를 여기 적지 않는다** — 계약 1절.
+
+    `STATE` 는 **당뇨 하나의 상태**로 남긴다. 옛 경로(`/api/predict`)가 그것을
+    보고 503 을 내기 때문이다. 당뇨가 죽고 지질이 살아 있으면 옛 경로는 503,
+    새 경로(`/api/cards`)는 200 에 지질 카드만 담아 돌려준다.
+    """
+    for c in A.카드:
+        모델[c["id"]] = r = _검산(c["onnx"])
+        if r["ok"]:
+            log.info("%s 준비 완료 %sms · 검산 최대 차이 %.2e", c["id"], r["ms"], r["off"])
+        else:
+            log.error("%s 준비 실패 %sms · %s", c["id"], r["ms"], r["why"])
+    dm = 모델["dm"]
+    STATE.update(ready=dm["ok"], why=dm["why"], meta=dm["meta"], load_ms=dm["ms"])
 
 
 @asynccontextmanager
@@ -140,6 +160,10 @@ def 접속정보(request: Request) -> dict:
 자리 = 칸 + ("막힘", "확인", "결과")            # 떠남·건의 가 가리킬 수 있는 곳
 의향 = ("받아볼생각", "아니오", "이미예정")
 물음 = ("공복혈당", "당화혈색소", "검사")      # 결과를 보고 눌러서 물은 것
+
+# 어느 카드에서 일어난 일인가. **첫 배포부터 받는다** — 계약 7절. 빠뜨린 카드
+# 정보는 나중에 복원할 수 없다. 목록은 등록표에서 가져온다(개수를 적지 않는다).
+카드id = tuple(c["id"] for c in A.카드)
 
 # 무엇 → 그 일에 허용되는 `어디`. (None,) 은 "어디가 없어야 한다" 는 뜻이다.
 하는일 = {"시작": (None,), "막힘": 관문, "떠남": 자리,
@@ -240,6 +264,92 @@ async def predict(request: Request):
     return {"eligible": True, "probability": round(p, 6), **_version()}
 
 
+@app.post("/api/cards")
+async def cards(request: Request):
+    """카드 셋을 한 번에 돌려준다. **옛 경로와 별도 주소다** — 계약 4절.
+
+    같은 주소에 `schema_version` 을 붙이지 않은 이유. 옛 화면은 응답을
+    `!Number.isFinite(d.probability)` 로 판정해서, `probability: null` 을 받으면
+    200 이어도 실패 화면을 띄운다. 그리고 옛 경로는 **본문을 읽기 전에**
+    `STATE["ready"]` 로 503 을 내므로, 같은 주소에서 버전을 보려면 그 순서를
+    바꿔야 한다 — 그러면 "깨진 JSON 도 503" 이라는 지금 동작까지 바뀐다.
+
+    준비 상태를 **카드마다** 본다. 당뇨가 죽어도 지질·요산은 돈다.
+
+    상태 코드는 세 줄로 못 박는다.
+
+        ok 가 하나라도 있으면            200
+        전부 ineligible 이면             422
+        그 밖에 ok 가 0 이면             503    (대상인 카드가 모두 장애)
+    """
+    answers, 틀림 = await 본문(request)
+    if 틀림:
+        return 틀림
+
+    sid = answers.get("sid")
+    적음 = {k: v for k, v in answers.items() if k in 칸}
+    버린수 = len(answers) - len(적음) - (1 if "sid" in answers else 0)
+    if 버린수 > 0:
+        적음["버린칸수"] = 버린수            # 내용은 안 남긴다. 수만 남긴다
+    접속 = 접속정보(request)
+
+    def 남기고(코드, 몸, 결과):
+        S.기록("답", {"sid": sid, "schema": 2, "결과": 결과, "답": 적음,
+                    "카드": 몸.get("cards"), "이유": 몸.get("reason"),
+                    "접속": 접속})
+        return JSONResponse(status_code=코드, content=몸,
+                            headers={"Cache-Control": "no-store"})
+
+    try:
+        판 = A.판정(answers)
+    except A.입력오류 as e:
+        # **카드별로 가르지 않는다.** 보기에 없는 값은 요청 전체의 문제다.
+        S.기록("답", {"sid": sid, "schema": 2, "결과": "입력오류", "이유": str(e),
+                    "답": 적음, "접속": 접속})
+        return JSONResponse(status_code=400, content={"error": str(e)})
+
+    나갈것, 기록용 = [], []
+    for c in 판["카드"]:
+        상태, 숨김 = c["상태"], c["숨김"]
+        확률 = 들어간값 = None
+        m = 모델.get(c["id"], {})
+        if 상태 == "ok" and not m.get("ok"):
+            상태 = "unavailable"
+        elif 상태 == "ok":
+            확률 = round(float(M.onnx_predict(m["onnx"], c["입력"],
+                                             m["meta"]["입력"])[0]), 6)
+            # **실제 모델 입력**은 `prepare()` 뒤의 값이다 — 계약 7절.
+            # `to_model()` 출력의 `null` 은 ONNX 에 `-1` 로 들어간다.
+            몫 = M.prepare(c["입력"], list(c["입력"].columns))
+            들어간값 = {k: (None if pd.isna(v) else float(v))
+                      for k, v in 몫.iloc[0].items()}
+
+        나갈것.append({
+            "id": c["id"], "label": c["라벨"], "status": 상태,
+            # 숨긴 카드는 **확률을 화면에 보내지 않는다** — 12절 ㉥.
+            "probability": None if 숨김 else 확률,
+            "hidden_reason": 숨김 if 상태 == "ok" else None,
+            "reason": c["사유"] or (m.get("why") if 상태 == "unavailable" else None),
+            "model": (m.get("meta") or {}).get("name"),
+        })
+        # 기록에는 숨긴 확률도 남긴다. 안 그러면 모델을 고친 뒤 그 사람들을
+        # 견줄 자료가 없다 — 보여주지 않는 것과 재지 않는 것은 다르다.
+        기록용.append({**나갈것[-1], "확률": 확률, "입력": 들어간값,
+                     "card_id": c["id"]})
+
+    몸 = {"schema_version": 2, "cards": 나갈것, "server": _version()}
+
+    상태들 = [c["status"] for c in 나갈것]
+    if "ok" in 상태들:
+        S.기록("답", {"sid": sid, "schema": 2, "결과": "확률", "답": 적음,
+                    "카드": 기록용, "접속": 접속})
+        return JSONResponse(content=몸, headers={"Cache-Control": "no-store"})
+    if set(상태들) == {"ineligible"}:
+        몸["reason"] = 판["사유"]            # 공통으로 막혔으면 하나, 아니면 None
+        return 남기고(422, 몸, "적용대상아님")
+    return 남기고(503, 몸, "모델없음")
+
+
 # ── 어디서 그만뒀나 ──────────────────────────────────────────────────────
 # `/api/predict` 는 **끝까지 답한 사람만** 남긴다. 중간에 닫은 사람과 관문에
 # 막힌 사람은 기록에 아예 없다 — 지금은 "몇 명이 왔다 갔는지" 를 셀 수 없다.
@@ -283,6 +393,13 @@ async def event(request: Request):
     if 어디 not in 하는일[무엇]:
         return JSONResponse(status_code=400,
                             content={"error": f"{무엇} 의 자리가 아니다: {어디!r}"})
+
+    # 카드 id. **없어도 된다** — 옛 화면은 안 보내고, 카드와 무관한 일도 있다.
+    # 있으면 등록된 id 여야 한다. 목록 밖을 조용히 받으면 빈 통계가 쌓인다.
+    카드 = 몸.get("카드")
+    if 카드 is not None and 카드 not in 카드id:
+        return JSONResponse(status_code=400,
+                            content={"error": f"모르는 카드: {카드!r}"})
 
     셈 = {}
     for k in ("깊이", "고침"):
@@ -331,7 +448,8 @@ async def event(request: Request):
             return JSONResponse(status_code=400, content={"error": "유입 이 이상하다"})
         셈["유입"] = {k: str(v)[:200] for k, v in u.items() if v}
 
-    S.기록("일", {"sid": sid, "무엇": 무엇, **({"어디": 어디} if 어디 else {}), **셈,
+    S.기록("일", {"sid": sid, "무엇": 무엇, **({"어디": 어디} if 어디 else {}),
+                **({"card_id": 카드} if 카드 else {}), **셈,
                 "접속": 접속정보(request)})
     return Response(status_code=204)
 

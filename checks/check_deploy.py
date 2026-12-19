@@ -123,6 +123,21 @@ else:
         r = c.post("/api/predict", json={**정상, "drink_freq": "매일"})
         chk("입력 오류 → 400", r.status_code == 400, f"({r.status_code})")
 
+        # 새 경로도 **번들 안에서** 본다. 모듈이나 모델 파일이 빠졌으면 여기서만
+        # 잡힌다 — 개발 폴더에서는 빠진 파일이 그대로 있어서 통과해 버린다.
+        r = c.post("/api/cards", json=정상)
+        몸 = r.json() if r.status_code != 500 else {}
+        chk("/api/cards 200 · 카드 셋", r.status_code == 200 and
+            len(몸.get("cards", [])) == 3, f"({r.status_code})")
+        chk("  셋 다 확률이 나온다",
+            all(c_.get("probability") for c_ in 몸.get("cards", [])),
+            str([c_.get("status") for c_ in 몸.get("cards", [])]))
+        r = c.post("/api/cards", json={**정상, "dyslip_dx": "있다", "dyslip_med": "안함"})
+        몸 = r.json() if r.status_code != 500 else {}
+        chk("  한 카드가 막혀도 나머지는 돈다", r.status_code == 200 and
+            [c_["status"] for c_ in 몸.get("cards", [])] == ["ok", "ineligible", "ok"],
+            f"({r.status_code})")
+
 # ── 배포 설정 ───────────────────────────────────────────────────────────
 print("\n[배포 설정]")
 import tomllib
