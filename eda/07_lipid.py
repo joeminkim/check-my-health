@@ -30,10 +30,10 @@ sys.path.insert(0, str(ROOT / "prep"))
 import data_lipid as L   # noqa: E402
 import features as F     # noqa: E402
 import model as M        # noqa: E402
+from model_lipid import NINE  # noqa: E402   입력 목록은 한 곳에만 적는다
 
 SEED = 0
 BANDS = [0, .10, .20, .30, .40, .50, 1.0]          # 보기용 경계. 모델을 고르는 데 쓰지 않는다
-NINE = [c for c in M.ELEVEN if c not in ("dyslip_dx", "dyslip_med")]
 
 
 # ── 자료 ─────────────────────────────────────────────────────────────────────
