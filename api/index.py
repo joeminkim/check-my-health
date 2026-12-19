@@ -330,6 +330,9 @@ async def cards(request: Request):
             "probability": None if 숨김 else 확률,
             "hidden_reason": 숨김 if 상태 == "ok" else None,
             "reason": c["사유"] or (m.get("why") if 상태 == "unavailable" else None),
+            # 안내는 **코드**다 (`dm_annual_lipid`). 글자는 화면이 가진다 — 4절.
+            # 막힌 카드에는 열쇠가 아예 없으므로 `.get` 으로 읽는다.
+            "notice": c.get("안내") if 상태 == "ok" else None,
             "model": (m.get("meta") or {}).get("name"),
         })
         # 기록에는 숨긴 확률도 남긴다. 안 그러면 모델을 고친 뒤 그 사람들을

@@ -335,13 +335,24 @@ def _숨김_uric(v: dict) -> str | None:
     return None
 
 
+def _안내_lipid(v: dict) -> str | None:
+    """당뇨 **진단**을 받은 사람의 지질 카드에 붙는 안내 — 계약 4절.
+
+    **코드만 보낸다. 글자는 화면이 가진다.** 서버에도 글자가 생기면 대본·화면·
+    서버 세 군데가 되고, 어긋나면 사용자가 다른 말을 듣는다.
+    """
+    if v["dm"] == DM_DX["있다"]:
+        return "dm_annual_lipid"
+    return None
+
+
 카드 = (
     {"id": "dm",    "라벨": "혈당",      "게이트": _게이트_dm,
-     "입력": ELEVEN,     "onnx": "dm_risk_v1",    "숨김": None},
+     "입력": ELEVEN,     "onnx": "dm_risk_v1",    "숨김": None,       "안내": None},
     {"id": "lipid", "라벨": "혈중 지질", "게이트": _게이트_lipid,
-     "입력": LIPID_입력, "onnx": "lipid_risk_v1", "숨김": None},
+     "입력": LIPID_입력, "onnx": "lipid_risk_v1", "숨김": None,       "안내": _안내_lipid},
     {"id": "uric",  "라벨": "요산",      "게이트": None,
-     "입력": ELEVEN,     "onnx": "uric_risk_v1",  "숨김": _숨김_uric},
+     "입력": ELEVEN,     "onnx": "uric_risk_v1",  "숨김": _숨김_uric, "안내": None},
 )
 # 순서는 후보 순위다 — 계약 12절 ㉡. **확률 크기로 정렬하지 않는다.**
 # 비타민D(3위)가 오면 지질과 요산 **사이**에 들어간다. 맨 뒤가 아니다.
@@ -397,6 +408,9 @@ def 판정(a: dict) -> dict:
          "사유": 공통으로 막혔을 때의 설명 | None,
          "카드": [{"id", "라벨", "상태", "사유", "입력", "숨김"}, ...]}
 
+    통과한 카드에는 `"안내"` 가 더 붙는다(없으면 None). 막힌 카드에는 **열쇠가
+    아예 없다** — API 는 `.get("안내")` 로 읽는다.
+
     카드 상태는 `ok` · `ineligible` · `uncomputable` 셋이다. `unavailable`
     (모델 파일을 못 읽음)은 API 가 붙인다.
 
@@ -440,8 +454,11 @@ def 판정(a: dict) -> dict:
                         "사유": f"이 답으로는 계산할 수 없어요 (빈 칸: {빈칸})",
                         "입력": None, "숨김": None})
             continue
+        # 안내는 **통과한 카드에만** 붙인다. 막힌 지질 카드에 "해마다 지질검사를
+        # 받으세요" 를 붙이면 보여주지 않기로 한 것을 권하는 말이 된다.
         out.append({"id": c["id"], "라벨": c["라벨"], "상태": "ok", "사유": None,
-                    "입력": 몫, "숨김": c["숨김"](v) if c["숨김"] else None})
+                    "입력": 몫, "숨김": c["숨김"](v) if c["숨김"] else None,
+                    "안내": c["안내"](v) if c["안내"] else None})
 
     return {"상태": "ok", "사유": None, "카드": out}
 
@@ -646,6 +663,24 @@ if __name__ == "__main__":
     r = 판정({**여자, "age": 75})
     chk("숨겨도 당뇨·지질 카드는 영향 없다",
         r["카드"][0]["숨김"] is None and r["카드"][1]["숨김"] is None)
+
+    print("\n[v2 안내 — 당뇨 진단자의 지질 카드]")
+    r = 판정({**보통, "dm_dx": "있다"})
+    chk("당뇨 진단이면 지질 카드에 안내가 붙는다",
+        r["카드"][1].get("안내") == "dm_annual_lipid")
+    chk("  그 사람의 당뇨 카드는 막힌다", 상태(r)["dm"] == "ineligible")
+    chk("  막힌 당뇨 카드에는 안내가 없다", r["카드"][0].get("안내") is None)
+    chk("  요산 카드에도 안내는 없다", r["카드"][2].get("안내") is None)
+    chk("안내는 글자가 아니라 코드다",
+        all("요" not in (c.get("안내") or "") for c in r["카드"]),
+        "글자가 서버에 생기면 대본·화면과 세 군데가 된다")
+    for 답, 왜 in [("없다", "진단 없음"), ("모른다", "진단 모름")]:
+        r = 판정({**보통, "dm_dx": 답})
+        chk(f"{왜}이면 지질 카드에 안내가 없다", r["카드"][1].get("안내") is None)
+    r = 판정({**보통, "dm_dx": "있다", "dyslip_dx": "있다", "dyslip_med": "복용"})
+    chk("지질 카드가 막히면 안내도 붙지 않는다",
+        상태(r)["lipid"] == "ineligible" and r["카드"][1].get("안내") is None,
+        "보여주지 않기로 한 것을 권하는 말이 된다")
 
     print("\n[v2 전역 400 — 카드별로 가르지 않는다]")
     for field, val in [("sex", "남자"), ("dm_dx", "글쎄"), ("dyslip_dx", "모른다"),

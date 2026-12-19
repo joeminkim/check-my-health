@@ -98,6 +98,22 @@ with TestClient(api.app) as cl:
     chk("둘이 막혀도 요산 하나로 200",
         r.status_code == 200 and 상태(d)["uric"] == "ok")
 
+    print("\n[안내 — 당뇨 진단자의 지질 카드]")
+    r, d = 보내기(cl, {**남자, "dm_dx": "있다"})
+    chk("지질 카드에 안내 코드가 실린다", d["cards"][1]["notice"] == "dm_annual_lipid")
+    chk("  글자가 아니라 코드다", "권고" not in str(d["cards"]),
+        "글자는 화면이 가진다 — 계약 4절")
+    chk("  막힌 당뇨 카드에는 안내가 없다", d["cards"][0]["notice"] is None)
+    chk("  요산 카드에도 없다", d["cards"][2]["notice"] is None)
+    for 답 in ("없다", "모른다"):
+        r, d = 보내기(cl, {**남자, "dm_dx": 답})
+        chk(f"당뇨 진단 '{답}' 이면 안내가 없다", d["cards"][1]["notice"] is None)
+    r, d = 보내기(cl, {**남자, "dm_dx": "있다", "dyslip_dx": "있다", "dyslip_med": "복용"})
+    chk("지질 카드가 막히면 안내도 없다",
+        상태(d)["lipid"] == "ineligible" and d["cards"][1]["notice"] is None)
+    chk("모든 카드가 notice 열쇠를 갖는다",
+        all("notice" in c for c in d["cards"]), "화면이 없는 열쇠를 읽지 않게")
+
     print("\n[전부 막히면 422]")
     for 이름, 답 in [("19세 미만", {**남자, "age": 18}),
                    ("임신", {**여자, "pregnant": "예"}),
