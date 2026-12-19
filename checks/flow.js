@@ -135,7 +135,17 @@ for (const [id, v] of [["dm_family","없다"],["htn_dx","없다"],["dyslip_dx","
                        ["smoked_ever","없다"],["drink_freq","월1회"],["binge_freq","전혀없음"]]) {
   put(id, v); 뜸흘리기();
 }
-globalThis.내보냄.result(0.137); 뜸흘리기();
+/* 서버가 주는 모양 그대로 넣는다 — `/api/cards` 의 `cards` 배열(계약 4절).
+   확률 하나가 아니라 카드 셋이다. */
+const 카드셋 = [
+  {id:"dm",    label:"혈당",      status:"ok", probability:0.137,
+   reason:null, notice:null, model:"dm_risk_v1"},
+  {id:"lipid", label:"혈중 지질", status:"ok", probability:0.312,
+   reason:null, notice:null, model:"lipid_risk_v1"},
+  {id:"uric",  label:"요산",      status:"ok", probability:0.188,
+   reason:null, notice:null, model:"uric_risk_v1"},
+];
+globalThis.내보냄.result(카드셋); 뜸흘리기();
 const 마침 = 일().filter(x => x.무엇 === "마침");
 chk("결과를 보면 마침이 한 번 나간다", 마침.length === 1, `(${마침.length}줄)`);
 const t = 마침[0]?.머문시간 || {};
@@ -197,6 +207,82 @@ chk("보낸 줄 전부가 서버 목록 안이다", 어긴것.length === 0,
 chk("사람이 적은 값은 한 줄에도 없다",
     !JSON.stringify(일()).match(/170|74|52|19/g)?.some(v => v !== "19"),
     "(나이·키·몸무게가 안 나간다)");
+
+/* ── ⑤ 카드가 실제로 그려지나 ──────────────────────────────────────────
+   check_screen.py 는 **글자가 있는지**를 본다. 여기서는 `result()` 에 서버
+   모양을 넣고 **나온 HTML** 을 본다. 그 둘은 다른 것을 잡는다 — 글은 있는데
+   카드 하나만 그리거나, 지질 카드에 당뇨 설명이 붙는 것은 여기서만 걸린다. */
+console.log("\n[카드가 그려지나]");
+const 그린것 = () => 칸들["ask"].innerHTML;
+const 셈 = (s, 조각) => s.split(조각).length - 1;
+
+globalThis.내보냄.result(카드셋); 뜸흘리기();
+let h = 그린것();
+chk("카드 셋이 다 그려진다", 셈(h, 'class="out"') === 3, `(${셈(h, 'class="out"')}장)`);
+chk("순서가 등록 순서다",
+    h.indexOf("혈당") < h.indexOf("혈중 지질") && h.indexOf("혈중 지질") < h.indexOf("요산"),
+    "확률 크기로 정렬하지 않는다");
+chk("확률 셋이 다 찍힌다",
+    ["13.7", "31.2", "18.8"].every(p => h.includes(p + "<i>%</i>")));
+chk("기준 표가 카드마다 있다", 셈(h, 'class="crit"') === 3, `(${셈(h, 'class="crit"')}개)`);
+chk("기준 줄이 2+4+1 = 7 이다", 셈(h, "<tr><td>") === 7, `(${셈(h, "<tr><td>")}줄)`);
+chk("지질 단위가 칸 제목에 있다", h.includes("해당 기준 (mg/dL)"));
+chk("HDL 방향이 낮음이다", h.includes("<b>낮음</b> · 40 미만"));
+chk("개수에 맞춰 문장이 갈린다",
+    h.includes("두 가지 기준 중 하나 이상") && h.includes("네 가지 기준 중 하나 이상")
+    && h.includes("아래 기준에 해당"), "2개·4개·1개");
+chk("요산 카드에 '어떤 항목인지' 를 안 쓴다",
+    셈(h, "어떤 항목이 기준에 해당하는지는") === 2, "기준이 하나뿐이라 당연한 말이 된다");
+/* 카드 **상자 안만** 본다. 눌러서 묻는 셋은 혈당 전용이라 당화혈색소가 거기도
+   나오는데, 그걸 같이 세면 "지질 카드에 당뇨 설명이 붙었나" 를 못 가른다. */
+const 상자들 = h.split('<div class="out').slice(1).map(s => s.split("</div>")[0]);
+chk("카드 상자가 셋으로 갈린다", 상자들.length === 3, `(${상자들.length}개)`);
+for (const [i, 금지] of [[1, "당화혈색소"], [2, "당화혈색소"],
+                         [1, "대한당뇨병학회"], [2, "대한당뇨병학회"],
+                         [0, "콜레스테롤"], [2, "콜레스테롤"],
+                         [0, "요산"], [1, "요산"]])
+  chk(`${["혈당", "지질", "요산"][i]} 카드에 '${금지}' 가 없다`,
+      !상자들[i].includes(금지), "결과 렌더러를 그대로 재사용하면 섞인다");
+chk("출처가 카드마다 있다", 셈(h, 'class="src"') === 3, `(${셈(h, 'class="src"')}개`);
+
+// 막힌 카드 — 혈당이 진단으로 막히고 지질에 안내가 붙는다
+globalThis.내보냄.result([
+  {id:"dm", label:"혈당", status:"ineligible", probability:null,
+   reason:"이미 당뇨병 진단을 받으신 분께는 혈당 결과를 보여드릴 수 없어요.", notice:null},
+  {id:"lipid", label:"혈중 지질", status:"ok", probability:0.4,
+   reason:null, notice:"dm_annual_lipid"},
+  {id:"uric", label:"요산", status:"ok", probability:0.2, reason:null, notice:null},
+]); 뜸흘리기();
+h = 그린것();
+chk("막힌 카드는 점선 상자다", h.includes('class="out off"'));
+chk("막힌 카드에 숫자가 없다", 셈(h, 'class="pct"') === 2, `(${셈(h, 'class="pct"')}개)`);
+chk("막힌 카드에 기준 표를 안 붙인다", 셈(h, 'class="crit"') === 2);
+chk("왜 막혔는지 서버 사유를 그대로 보인다", h.includes("이미 당뇨병 진단을"));
+chk("되묻지 않는다 — 고치기 버튼이 없다", !h.includes('data-edit="dm_dx"'));
+chk("무엇만 보여주는지 목록으로 알린다",
+    h.includes("혈당 결과는 보여드릴 수 없어서, 혈중 지질 · 요산 결과만"),
+    "질병 이름을 문구에 박지 않는다");
+chk("안내가 지질 카드에 붙는다", h.includes("해마다 지질검사를 받기를 권고"));
+chk("혈당이 막히면 눌러서 묻기를 숨긴다", !h.includes('id="qa-opts"'),
+    "110mg/dL·6.1% 설명이라 받지도 않은 숫자를 설명하게 된다");
+
+// 70세 이상 여성 요산 — **비워 둔 자리** (계약 12절 ㉥ ①, 보류)
+globalThis.내보냄.result([
+  {id:"dm", label:"혈당", status:"ok", probability:0.1, reason:null, notice:null},
+  {id:"lipid", label:"혈중 지질", status:"ok", probability:0.3, reason:null, notice:null},
+  {id:"uric", label:"요산", status:"ok", probability:null, reason:null, notice:null,
+   hidden_reason:"만 70세 이상 여성에게는 …"},
+]); 뜸흘리기();
+h = 그린것();
+chk("숨긴 카드도 카드는 그려진다", 셈(h, 'class="out"') === 3);
+chk("숨긴 카드에 숫자가 없다", 셈(h, 'class="pct"') === 2, `(${셈(h, 'class="pct"')}개)`);
+chk("숨긴 카드에 '약 N명' 문장이 없다", 셈(h, "약 ") === 2, `(${셈(h, "약 ")}개)`);
+chk("숨긴 카드에도 기준 표와 출처는 남는다",
+    h.includes("7.0mg/dL 이상") && 셈(h, 'class="src"') === 3);
+chk("서버가 보낸 숨김 사유를 찍지 않는다", !h.includes("만 70세 이상 여성에게는"),
+    "보류한 ㉥의 ① 을 화면이 정해 버리지 않는다");
+chk("숨겨도 막힌 것처럼 보이지 않는다", !h.includes('class="out off"'),
+    "적용 대상이 아닌 것과 숫자를 안 보이는 것은 다르다");
 
 console.log(`\n${ok}/${ok + bad} 통과`);
 process.exit(bad ? 1 : 0);
