@@ -37,9 +37,12 @@ python3 checks/check_onnx.py           # 8/8
 python3 checks/check_eligibility.py    # 7/7
 python3 checks/check_dev24.py          # 7/7   (2024년 학습 절반 · -O 로도 같아야 한다)
 python3 checks/check_api.py            # 77/77
-python3 checks/check_cards.py          # 87/87 (카드 셋 · /api/cards)
+python3 checks/check_screen.py         # 72/72 (화면이 파이썬과 어긋나지 않나)
+python3 checks/check_event.py          # 83/83
+node    checks/flow.js                 # 71/71 (화면을 실제로 돌려 본다)
+python3 checks/check_cards.py          # 95/95 (카드 셋 · /api/cards)
 python3 checks/check_deploy.py         # 26/26 (배포 번들만으로 · 빌드 때)
-python3 prep/app_input.py              # 79/79
+python3 prep/app_input.py              # 87/87
 ```
 
 - 숫자나 사실을 보고하기 전에 그 명령을 직접 돌린다. 반올림된 표시값을 기대값으로 쓰지 않는다.
