@@ -266,12 +266,14 @@ chk("안내가 지질 카드에 붙는다", h.includes("해마다 지질검사�
 chk("혈당이 막히면 눌러서 묻기를 숨긴다", !h.includes('id="qa-opts"'),
     "110mg/dL·6.1% 설명이라 받지도 않은 숫자를 설명하게 된다");
 
-// 70세 이상 여성 요산 — **비워 둔 자리** (계약 12절 ㉥ ①, 보류)
+// 70세 이상 여성 요산 — 숫자 자리에 **왜 없는지**를 쓴다 (㉥ ①, 2026-12-20)
 globalThis.내보냄.result([
-  {id:"dm", label:"혈당", status:"ok", probability:0.1, reason:null, notice:null},
-  {id:"lipid", label:"혈중 지질", status:"ok", probability:0.3, reason:null, notice:null},
+  {id:"dm", label:"혈당", status:"ok", probability:0.1, reason:null, notice:null,
+   hidden_reason_code:null},
+  {id:"lipid", label:"혈중 지질", status:"ok", probability:0.3, reason:null, notice:null,
+   hidden_reason_code:null},
   {id:"uric", label:"요산", status:"ok", probability:null, reason:null, notice:null,
-   hidden_reason:"만 70세 이상 여성에게는 …"},
+   hidden_reason_code:"uric_low_70f"},
 ]); 뜸흘리기();
 h = 그린것();
 chk("숨긴 카드도 카드는 그려진다", 셈(h, 'class="out"') === 3);
@@ -279,10 +281,21 @@ chk("숨긴 카드에 숫자가 없다", 셈(h, 'class="pct"') === 2, `(${셈(h,
 chk("숨긴 카드에 '약 N명' 문장이 없다", 셈(h, "약 ") === 2, `(${셈(h, "약 ")}개)`);
 chk("숨긴 카드에도 기준 표와 출처는 남는다",
     h.includes("7.0mg/dL 이상") && 셈(h, 'class="src"') === 3);
-chk("서버가 보낸 숨김 사유를 찍지 않는다", !h.includes("만 70세 이상 여성에게는"),
-    "보류한 ㉥의 ① 을 화면이 정해 버리지 않는다");
+chk("왜 없는지를 쓴다", h.includes("확률을 알려드리지 않을게요"),
+    "숫자만 빼고 아무 말도 없으면 고장으로 읽힌다");
+chk("방향을 밝힌다", h.includes("실제보다 낮게"),
+    "낮게 본다는 것을 빼면 거짓 안심이 남는다");
+chk("가로줄이 글과 표를 가른다", 셈(h, 'class="hr"') === 3, `(${셈(h, 'class="hr"')}개)`);
 chk("숨겨도 막힌 것처럼 보이지 않는다", !h.includes('class="out off"'),
     "적용 대상이 아닌 것과 숫자를 안 보이는 것은 다르다");
+// 코드를 모르면 **문장을 지어내지 않는다** — 자리를 비우고 가로줄도 안 긋는다.
+globalThis.내보냄.result([
+  {id:"uric", label:"요산", status:"ok", probability:null, reason:null, notice:null,
+   hidden_reason_code:"아직_모르는_코드"},
+]); 뜸흘리기();
+h = 그린것();
+chk("모르는 숨김 코드에 글을 지어내지 않는다",
+    셈(h, 'class="said"') === 0 && 셈(h, 'class="hr"') === 0 && h.includes("7.0mg/dL"));
 
 // 머리줄이 숨긴 카드를 "보여드릴게요" 쪽에 넣으면 **약속하고 안 지킨다.**
 globalThis.내보냄.result([

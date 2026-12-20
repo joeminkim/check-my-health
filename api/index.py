@@ -328,7 +328,8 @@ async def cards(request: Request):
             "id": c["id"], "label": c["라벨"], "status": 상태,
             # 숨긴 카드는 **확률을 화면에 보내지 않는다** — 12절 ㉥.
             "probability": None if 숨김 else 확률,
-            "hidden_reason": 숨김 if 상태 == "ok" else None,
+            # 숨김도 **코드**다 (`uric_low_70f`). 글자는 화면이 가진다 — 4절.
+            "hidden_reason_code": 숨김 if 상태 == "ok" else None,
             "reason": c["사유"] or (m.get("why") if 상태 == "unavailable" else None),
             # 안내는 **코드**다 (`dm_annual_lipid`). 글자는 화면이 가진다 — 4절.
             # 막힌 카드에는 열쇠가 아예 없으므로 `.get` 으로 읽는다.

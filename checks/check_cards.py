@@ -14,7 +14,7 @@
 
     python3 checks/check_cards.py
 """
-import sys, warnings, pathlib
+import re, sys, warnings, pathlib
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -145,8 +145,12 @@ with TestClient(api.app) as cl:
         chk(f"여성 {age}세 · 상태는 ok", u["status"] == "ok")
         chk(f"  확률 {'없음' if 숨김여부 else '있음'}",
             (u["probability"] is None) == 숨김여부, f"({u['probability']})")
-        chk(f"  사유 {'있음' if 숨김여부 else '없음'}",
-            bool(u["hidden_reason"]) == 숨김여부)
+        chk(f"  사유 코드 {'있음' if 숨김여부 else '없음'}",
+            (u["hidden_reason_code"] == "uric_low_70f") == 숨김여부,
+            f"({u['hidden_reason_code']})")
+        # 글자가 아니라 **코드**다. 글자는 화면이 가진다 — 계약 4절.
+        chk("  글자가 아니라 코드다",
+            not re.search(r"[가-힣]", u["hidden_reason_code"] or ""))
         # 보여주지 않는 것과 재지 않는 것은 다르다 — 기록에는 남아야 한다.
         적힌카드 = next(v for k, v in 남긴것 if k == "답")["카드"]
         chk("  기록에는 확률이 남는다", 적힌카드[2]["확률"] is not None)
