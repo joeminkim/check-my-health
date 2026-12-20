@@ -319,5 +319,29 @@ chk("머리줄이 숨긴 카드를 보여준다고 하지 않는다",
     "숫자가 없는 카드를 약속하면 안 된다");
 chk("그래도 요산 카드는 그려진다", 셈(h, 'class="crit"') === 2 && h.includes("7.0mg/dL"));
 
+/* ── 확률이 비었을 때 0.0% 를 찍지 않나 ──────────────────────────────────
+   **이 프로젝트의 최악**은 틀린 숫자를 낮은 쪽으로 보여주는 것이다.
+   `null * 100` 은 0 이라, 확률이 빈 응답을 숫자 가지로 흘리면 "0.0% · 약 0명"
+   이 뜬다. 실제로 `uncomputable`(app_input 3단계) 이 그 구멍으로 샜다 —
+   화면이 ineligible·unavailable 만 이름으로 막고 있었기 때문이다.
+   그래서 **상태는 흰 목록으로**(ok 만 숫자) 보고, 확률은 **확률로** 본다. */
+const 영퍼센트 = c => {
+  globalThis.내보냄.result([c]); 뜸흘리기();
+  return /0\.0<i>%<\/i>/.test(그린것());
+};
+const 빈것 = {label: "요산", status: "ok", probability: null,
+             hidden_reason_code: null, reason: null, notice: null};
+chk("확률이 비면 0.0% 를 찍지 않는다", !영퍼센트({...빈것, id: "uric"}));
+chk("글 없는 카드도 0.0% 를 찍지 않는다",
+    !영퍼센트({...빈것, id: "_없는카드", label: "비타민D"}));
+chk("모르는 상태는 숫자 자리로 흘러들지 않는다",
+    !영퍼센트({...빈것, id: "uric", status: "uncomputable",
+              reason: "이 답으로는 계산할 수 없어요"}),
+    "상태를 이름으로 대면 서버가 하나 늘릴 때 또 샌다");
+chk("모르는 상태는 막힌 것으로 그린다", 그린것().includes('class="out off"'));
+chk("그래도 정상 카드는 숫자가 뜬다",
+    (globalThis.내보냄.result([{...빈것, id: "uric", probability: 0.265}]),
+     뜸흘리기(), 그린것().includes("26.5<i>%</i>")));
+
 console.log(`\n${ok}/${ok + bad} 통과`);
 process.exit(bad ? 1 : 0);

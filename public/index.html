@@ -726,13 +726,20 @@ function 기준표(글){
 function 카드상자(c){
   const 글 = 카드글[c.id];
   const 이름 = `<p class="name">${esc(c.label)}</p>`;
-  if (c.status === "ineligible" || c.status === "unavailable")
+  /* **`ok` 가 아니면 숫자를 그리지 않는다.** 이름을 하나씩 대면(ineligible·
+     unavailable) 서버가 상태를 하나 늘릴 때마다 여기 빠진다. 실제로 빠져 있었다
+     — `uncomputable`(app_input 3단계) 은 확률이 null 인데 이 줄을 통과했고,
+     `null * 100` 이 0 이 되어 **"0.0% · 약 0명"** 을 찍었다. 거짓 안심이고,
+     2026-12-12 에 이미 한 번 실패한 방향이다. */
+  if (c.status !== "ok")
     return `<div class="turn"><div class="out off">${이름}
       <p class="fine">${esc(c.reason || "지금은 보여드릴 수 없어요.")}</p>
     </div></div>`;
+  // 확률이 비었는지는 **확률로** 판단한다. 숫자가 없는데 0 을 찍느니 안 찍는다.
+  const 숫자없음 = c.probability === null || c.probability === undefined;
   if (!글)                                   // 등록은 됐는데 글이 아직 없는 카드
-    return `<div class="turn"><div class="out">${이름}
-      <p class="pct">${(c.probability * 100).toFixed(1)}<i>%</i></p></div></div>`;
+    return `<div class="turn"><div class="out">${이름}` + (숫자없음 ? "" :
+      `<p class="pct">${(c.probability * 100).toFixed(1)}<i>%</i></p>`) + `</div></div>`;
 
   /* 숨긴 카드는 **숫자와 "약 N명…" 문장 자리에 왜 없는지를 쓴다** (㉥ ①,
      2026-12-20 정함). 숫자만 빼고 아무 말도 안 두면 고장으로 읽힌다.
@@ -740,9 +747,13 @@ function 카드상자(c){
      방향("실제보다 낮게")을 밝히는 것이 핵심이다. 낮은 숫자는 **거짓 안심**으로
      읽히는데, 2026-12-12 에 실패한 것이 정확히 그 안심이었다. 이것은 또래
      비교가 아니다 — 나를 남과 견주는 게 아니라 모델을 실제와 견준다. 또래
-     비교로 바꾸려 들기 전에 계약 ㉥ 의 「하지 않기로 되어 있는 것」을 읽을 것. */
+     비교로 바꾸려 들기 전에 계약 ㉥ 의 「하지 않기로 되어 있는 것」을 읽을 것.
+
+     **숫자를 감추는 기준은 사유 코드가 아니라 확률이 비었는지다.** 코드로
+     가르면, 코드가 없는 채로 확률만 빈 응답에 0.0% 가 찍힌다. 코드는 어떤
+     설명을 쓸지 고르는 데만 쓴다. */
   const 숨김 = c.hidden_reason_code;
-  const 머리 = 숨김
+  const 머리 = 숫자없음
     ? (숨김글[숨김] ? `<p class="said">${숨김글[숨김]}</p>` : "")
     : `<p class="pct">${(c.probability * 100).toFixed(1)}<i>%</i></p>
        <p class="said">같은 답변을 한 사람 100명이 혈액검사를 받는다면,
