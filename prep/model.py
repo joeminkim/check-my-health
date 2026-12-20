@@ -162,7 +162,8 @@ def check_inputs(X) -> None:
 
 def fit_full(cols=ELEVEN, cohort_fn=cohort):
     X, y = cohort_fn()
-    return make(cols).fit(prepare(X, cols), y), X, y
+    pipe = make(cols).fit(prepare(X, cols), y)
+    return pipe, X, y
 
 
 # 모델을 결정하는 파일 셋. 이 셋이 같으면 같은 모델이 나온다.
