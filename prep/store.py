@@ -104,11 +104,26 @@ def 읽기(종류: str, 몇개: int = 50) -> list[dict]:
 
 
 def 납작하게(d: dict) -> dict:
-    """한 겹 펼친다 — `답`·`입력` 안의 칸을 `답.age` 처럼 올린다. 표로 뽑으려고."""
+    """한 겹 펼친다 — `답`·`입력` 안의 칸을 `답.age` 처럼 올린다. 표로 뽑으려고.
+
+    `카드` 는 **목록**이라 카드 이름으로 한 겹 더 간다 (`카드.lipid.확률`). 그래야
+    한 요청이 표에서 한 줄로 남는다. schema 2 기록은 이름을 `card_id` 로도 `id` 로도
+    쓴다 — 확률이 난 줄은 앞엣것, 전부 막힌 줄은 뒤엣것이다.
+
+    카드 안의 `입력` 11칸은 더 펼치지 않고 글자로 둔다. 세 카드의 입력은 쓰는 칸만
+    다르고 값은 같아서, 카드마다 펼치면 같은 값이 열 수십 개로 늘어난다.
+    """
     밖 = {}
     for k, v in d.items():
         if isinstance(v, dict):
             밖.update({f"{k}.{k2}": v2 for k2, v2 in v.items()})
+        elif isinstance(v, list) and v and all(isinstance(x, dict) for x in v):
+            for c in v:
+                이름 = c.get("card_id") or c.get("id") or "?"
+                밖.update({
+                    f"{k}.{이름}.{k2}":
+                        (json.dumps(v2, ensure_ascii=False) if isinstance(v2, dict) else v2)
+                    for k2, v2 in c.items()})
         else:
             밖[k] = v
     return 밖
@@ -199,6 +214,22 @@ if __name__ == "__main__":
     chk("csv 에 머리줄이 붙는다", c.splitlines()[0].startswith("때,"))
     chk("csv 가 속칸을 펼친다", "답.age" in c and "입력.bmi" in c)
     chk("csv 줄 수가 맞다", len(c.splitlines()) == 4, f"{len(c.splitlines())}줄")
+
+    # schema 2 — `카드` 는 목록이다. 안 펼치면 표에 파이썬 목록이 통째로 들어가
+    # 아무것도 못 센다. **숨긴 카드의 잰 값이 표까지 가는지**가 핵심이다 —
+    # 응답에서는 비웠어도 기록에는 남겼으니, 뽑을 때도 남아야 한다.
+    기록(종류, {"값": 5, "결과": "확률", "카드": [
+        {"card_id": "lipid", "status": "ok", "probability": 0.385454,
+         "확률": 0.385454, "입력": {"age": 75.0, "bmi": 24.8}},
+        {"card_id": "uric", "status": "ok", "probability": None,
+         "hidden_reason_code": "uric_low_70f", "확률": 0.020357}]})
+    c2 = 내보내기(종류, "csv")
+    chk("csv 가 카드 목록을 카드별로 가른다",
+        "카드.lipid.확률" in c2 and "카드.uric.확률" in c2)
+    chk("숨긴 카드의 잰 값이 표에 남는다", "0.020357" in c2)
+    chk("카드 안의 입력은 글자로 둔다", "카드.lipid.입력" in c2 and "카드.lipid.입력.age" not in c2)
+    chk("한 요청이 표에서 한 줄이다", len(c2.splitlines()) == 5, f"{len(c2.splitlines())}줄")
+
     try:
         내보내기(종류, "xml")
         chk("모르는 꼴을 막는다", False, "안 막았다")
