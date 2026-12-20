@@ -148,6 +148,9 @@ header{position:sticky;top:0;z-index:5;background:#fff;margin:0 -20px;padding:14
 .crit td:last-child{text-align:right;font-variant-numeric:tabular-nums;
   white-space:nowrap;padding-left:12px}
 .crit b{font-weight:600}                            /* 방향은 숫자 **앞**에 온다 */
+/* 표에 딸린 덧붙임. 표와 출처 사이에 온다 — 표의 숫자와 같은 출처를 쓰는 말이라
+   출처 뒤로 가면 근거가 끊긴 것처럼 보인다. 지금은 혈당 카드에만 있다. */
+.also{font-size:14px;line-height:21px;color:var(--ink2);margin:0 0 6px}
 /* 출처는 **기준 표 바로 아래**에 둔다. 한계 문장 뒤에 두면 "이 결과는 진단이
    아니에요 — 질병관리청" 처럼 읽혀서, 출처가 한계의 근거인 것처럼 보인다.
    출처가 가리키는 것은 표의 숫자다. */
@@ -660,9 +663,11 @@ const 카드글 = {
     단위: null,
     기준: [["공복혈당", "높음", "110mg/dL 이상"],
           ["당화혈색소", "높음", "6.1% 이상"]],
+    // 표에 딸린 말이다. **출처 앞**에 둔다 — 같은 진료지침에서 나온 숫자라
+    // 출처 뒤로 가면 근거가 끊긴 것처럼 보인다.
+    덧붙임: "참고로 당뇨병 진단 기준은 당화혈색소 6.5% 이상이에요.",
     한계: `이 결과는 진단이 아니에요. 어떤 항목이 기준에 해당하는지는 실제
-           혈액검사를 통해 확인해야 해요. 참고로 당뇨병 진단 기준은 당화혈색소
-           6.5% 이상이에요.`,
+           혈액검사를 통해 확인해야 해요.`,
     출처: `<a href="${지침}" target="_blank" rel="noopener">2025 대한당뇨병학회 진료지침</a>`,
   },
   lipid: {
@@ -748,6 +753,7 @@ function 카드상자(c){
   return `<div class="turn"><div class="out">${이름}${안내}${머리}
     ${머리 ? '<hr class="hr">' : ""}
     ${기준표(글)}
+    ${글.덧붙임 ? `<p class="also">${글.덧붙임}</p>` : ""}
     <p class="src">— ${글.출처}</p>
     <p class="fine">${글.한계}</p>
   </div></div>`;

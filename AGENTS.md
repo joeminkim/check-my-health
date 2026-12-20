@@ -39,7 +39,7 @@ python3 checks/check_dev24.py          # 7/7   (2024년 학습 절반 · -O 로�
 python3 checks/check_api.py            # 77/77
 python3 checks/check_screen.py         # 74/74 (화면이 파이썬과 어긋나지 않나)
 python3 checks/check_event.py          # 83/83
-node    checks/flow.js                 # 76/76 (화면을 실제로 돌려 본다)
+node    checks/flow.js                 # 78/78 (화면을 실제로 돌려 본다)
 python3 checks/check_cards.py          # 98/98 (카드 셋 · /api/cards)
 python3 checks/check_deploy.py         # 26/26 (배포 번들만으로 · 빌드 때)
 python3 prep/app_input.py              # 87/87
