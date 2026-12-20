@@ -371,4 +371,11 @@ def predict(pipe, df, cols=None):
 
 if __name__ == "__main__":
     pipe, meta = save()
+    # **저장했으면 바로 내보내고 대조한다** — model_lipid.py·uric_model.py 와 같다.
+    # 전에는 `save()` 만 하고 끝나서, 돌리고 나면 joblib·json 은 새것인데 onnx 는
+    # 옛것으로 남았다. 실패했을 때가 아니라 **성공했을 때** 어긋나는 쪽이었다.
+    path, blob = export_onnx()
+    got = onnx_predict(path, check_rows(), ELEVEN)
+    off = verify_probabilities(got, meta["검산용 기대 확률"], len(got), 1e-6, NAME)
     print(json.dumps(meta, ensure_ascii=False, indent=2))
+    print(f"\nONNX {path.name} · {len(blob)/1024:.0f} KB · joblib 과 {off:.1e} 차이")

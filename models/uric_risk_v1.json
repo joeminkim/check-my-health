@@ -2,13 +2,13 @@
   "name": "uric_risk_v1",
   "정답": "혈중 요산(HE_Uacid) 7.0 mg/dL 이상, 남녀 공통 — 질병관리청 정의",
   "모델": "B3 — 나이·BMI 3차 스플라인(굽힘점 3개) 로지스틱, C=1.0",
-  "만든 날": "2026-12-19",
-  "저장할 때의 HEAD": "cf7f688",
+  "만든 날": "2026-12-20",
+  "저장할 때의 HEAD": "56f39b5",
   "학습 코드 해시": {
     "prep/data.py": "5469f20e45d2",
     "prep/features.py": "36739c729c54",
-    "prep/model.py": "1f0459235091",
-    "prep/uric_model.py": "4ae570021054"
+    "prep/model.py": "3ed5e83439a9",
+    "prep/uric_model.py": "3925cdb4a7fc"
   },
   "학습한 사람": 10640,
   "양성": 984,

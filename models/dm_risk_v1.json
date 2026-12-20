@@ -1,11 +1,11 @@
 {
   "name": "dm_risk_v1",
-  "만든 날": "2026-12-11",
-  "저장할 때의 HEAD": "f28fd66",
+  "만든 날": "2026-12-20",
+  "저장할 때의 HEAD": "56f39b5",
   "학습 코드 해시": {
-    "prep/data.py": "71b23514d454",
+    "prep/data.py": "5469f20e45d2",
     "prep/features.py": "36739c729c54",
-    "prep/model.py": "50fe6423e94f"
+    "prep/model.py": "3ed5e83439a9"
   },
   "학습한 사람": 9124,
   "양성": 1210,

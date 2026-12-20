@@ -113,11 +113,27 @@ def save():
             "python3 eda/05_candidates.py --uric B3 (prediction_targets.md 5절)."),
     }
     (M.STORE / f"{NAME}.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2) + "\n")
-    M.export_onnx(NAME)
     return pipe, meta
+
+
+def export_onnx():
+    """**`save()` 안에서 부르지 않는다** — model_lipid.py 와 같은 모습이다.
+
+    파일 셋(joblib·json·onnx)은 차례로 쓰이므로, 변환이 중간에 실패하면 앞의 둘은
+    새것이고 onnx 만 옛것으로 남는다. `save()` 안에서 부르면 그 실패가 **조용히**
+    끝나, 며칠 뒤 배포 검산에서야 드러난다. 밖으로 빼고 바로 아래에서 대조한다.
+    """
+    return M.export_onnx(NAME)
 
 
 if __name__ == "__main__":
     _, meta = save()
+    path, blob = export_onnx()
+
+    # 내보낸 ONNX 가 저장된 기대 확률을 재현하는지 바로 본다. 여기서 안 보면
+    # 어긋난 채로 배포까지 간다.
+    got = M.onnx_predict(path, M.check_rows(M.ELEVEN), M.ELEVEN)
+    off = M.verify_probabilities(got, meta["검산용 기대 확률"], len(got), 1e-6, NAME)
     print(json.dumps({k: v for k, v in meta.items() if k not in ("검산용 입력",)},
                      ensure_ascii=False, indent=2))
+    print(f"\nONNX {path.name} · {len(blob)/1024:.0f} KB · joblib 과 {off:.1e} 차이")
