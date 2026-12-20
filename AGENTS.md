@@ -38,7 +38,7 @@ python3 checks/check_eligibility.py    # 7/7
 python3 checks/check_dev24.py          # 7/7   (2024년 학습 절반 · -O 로도 같아야 한다)
 python3 checks/check_uric_model.py     # 11/11 (고요산혈증 모델 · -O 로도 같아야 한다)
 python3 checks/check_api.py            # 77/77
-python3 checks/check_screen.py         # 74/74 (화면이 파이썬과 어긋나지 않나)
+python3 checks/check_screen.py         # 85/85 (화면이 파이썬과 어긋나지 않나)
 python3 checks/check_event.py          # 83/83
 node    checks/flow.js                 # 83/83 (화면을 실제로 돌려 본다)
 python3 checks/check_cards.py          # 98/98 (카드 셋 · /api/cards)

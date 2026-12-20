@@ -226,5 +226,37 @@ chk("화면의 물음 값이 서버 허용 목록과 같다", 물음화면 == li
 chk("물음 답을 미리 그려 두고 숨긴다", 'id="qa-opts"' in HTML and "hidden" in HTML,
     "누를 때마다 innerHTML 에 글을 넣지 않는다")
 
+# ── ⑥ 링크 미리보기 — 카톡·슬랙이 읽는 것 ────────────────────────────
+# 여기가 어긋나면 **조용히** 빈 카드가 뜬다. 앱은 멀쩡히 돌아가고 아무 오류도
+# 안 나므로, 링크를 붙여 보기 전에는 모른다. 그래서 검산으로 묶는다.
+print("\n[링크 미리보기]")
+og = dict(re.findall(r'<meta property="(og:[^"]+)" content="([^"]*)">', HTML))
+for k in ("og:type", "og:url", "og:title", "og:description", "og:image"):
+    chk(f"{k} 가 있다", bool(og.get(k)), f"({og.get(k, '')[:46]})")
+
+그림 = og.get("og:image", "")
+chk("그림 주소가 절대 주소다", 그림.startswith("https://"),
+    "상대 주소를 쓰면 카톡이 못 찾는다")
+chk("주소가 og:url 과 같은 곳을 가리킨다",
+    그림.startswith(og.get("og:url", "\0").rstrip("/")), f"({그림})")
+
+그림파일 = ROOT / "public" / 그림.rsplit("/", 1)[-1]
+chk("그 그림 파일이 실제로 있다", 그림파일.exists(), f"(public/{그림파일.name})")
+if 그림파일.exists():
+    from struct import unpack
+    w, h = unpack(">II", 그림파일.read_bytes()[16:24])      # PNG 의 IHDR
+    적은크기 = dict(re.findall(
+        r'<meta property="og:image:(width|height)" content="([^"]*)">', HTML))
+    chk("적어 둔 크기가 실제 크기와 같다",
+        (적은크기.get("width"), 적은크기.get("height")) == (str(w), str(h)),
+        f"(실제 {w}×{h} · 적어 둔 것 {적은크기.get('width')}×{적은크기.get('height')})")
+    chk("카카오가 권하는 800×400 이상이다", w >= 800 and h >= 400, f"({w}×{h})")
+
+# 카드 이름이 **등록표와 같아야 한다** — 다르면 열었을 때 딴 것이 뜬다.
+alt = og.get("og:image:alt", "")
+빠진것 = [c["라벨"] for c in AI.카드 if c["라벨"] not in alt]
+chk("미리보기 설명에 카드 셋이 다 있다", not 빠진것,
+    f"(빠짐 {빠진것})" if 빠진것 else f"({alt})")
+
 print(f"\n{ok}/{ok + bad} 통과")
 sys.exit(1 if bad else 0)

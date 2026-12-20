@@ -83,7 +83,8 @@ chk("컴파일 캐시(.pyc)를 보내지 않는다", not [f for f in 올라감 i
           "models/dm_risk_v1.onnx", "models/dm_risk_v1.json",
           "models/lipid_risk_v1.onnx", "models/lipid_risk_v1.json",
           "models/uric_risk_v1.onnx", "models/uric_risk_v1.json", "pyproject.toml",
-          "public/index.html", ".python-version", "checks/check_deploy.py"}
+          "public/index.html", "public/og.png",   # og.png — 링크 미리보기 그림
+          ".python-version", "checks/check_deploy.py"}
 
 못가는것 = sorted(보낼것 - set(올라감))
 chk("보내야 할 파일은 전부 올라간다", not 못가는것, f"(빠진 것 {못가는것})" if 못가는것 else
