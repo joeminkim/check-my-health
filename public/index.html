@@ -140,7 +140,7 @@ header{position:sticky;top:0;z-index:5;background:#fff;margin:0 -20px;padding:14
 .out.off{border-style:dashed;padding:18px 20px}
 .out.off .name{margin-bottom:8px}
 .out .hint{font-size:14px;line-height:21px;margin:0 0 14px;color:var(--accent)}
-.crit{width:100%;border-collapse:collapse;font-size:14px;line-height:20px;margin:0 0 14px}
+.crit{width:100%;border-collapse:collapse;font-size:14px;line-height:20px;margin:0 0 8px}
 .crit th{text-align:left;font-weight:600;color:var(--ink2);padding:0 0 8px;
   border-bottom:1px solid var(--line);font-size:13px}
 .crit td{padding:8px 0;border-bottom:1px solid var(--line);vertical-align:top}
@@ -148,7 +148,10 @@ header{position:sticky;top:0;z-index:5;background:#fff;margin:0 -20px;padding:14
 .crit td:last-child{text-align:right;font-variant-numeric:tabular-nums;
   white-space:nowrap;padding-left:12px}
 .crit b{font-weight:600}                            /* 방향은 숫자 **앞**에 온다 */
-.src{font-size:13px;line-height:19px;color:var(--ink2);margin:10px 0 0}
+/* 출처는 **기준 표 바로 아래**에 둔다. 한계 문장 뒤에 두면 "이 결과는 진단이
+   아니에요 — 질병관리청" 처럼 읽혀서, 출처가 한계의 근거인 것처럼 보인다.
+   출처가 가리키는 것은 표의 숫자다. */
+.src{font-size:13px;line-height:19px;color:var(--ink2);margin:0 0 14px}
 .src a{color:var(--accent)}
 @media (prefers-reduced-motion:no-preference){
   /* #ask 안에 있는 것만 **새 말**이다. 기록(#log)은 다시 그려도 움직이지 않는다 —
@@ -691,7 +694,7 @@ const 안내글 = {
    보는 칸은 그 하나뿐이고(실제/예측 2.05), 50-69 는 0.88·0.90 으로 거의
    맞는다. 표는 `docs/calibration_age_sex.md`. */
 const 숨김글 = {
-  uric_low_70f: "70세 이상 여성에서는 요산 수치가 실제보다 낮게 예측을 해서 확률을 알려드리지 않을게요.",
+  uric_low_70f: "70세 이상 여성에서는 요산 수치가 실제보다 낮게 예측돼서 확률을 알려드리지 않을게요.",
 };
 
 /* 기준 개수가 문장을 바꾼다. **개수를 코드에 적지 않는다** — 표 길이에서 센다. */
@@ -745,8 +748,8 @@ function 카드상자(c){
   return `<div class="turn"><div class="out">${이름}${안내}${머리}
     ${머리 ? '<hr class="hr">' : ""}
     ${기준표(글)}
-    <p class="fine">${글.한계}</p>
     <p class="src">— ${글.출처}</p>
+    <p class="fine">${글.한계}</p>
   </div></div>`;
 }
 
