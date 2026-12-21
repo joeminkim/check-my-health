@@ -5,6 +5,7 @@
 교체: 후보 − 로지스틱 AUROC 차이의 95% 하한이 두 평가 모두에서 0 초과. 여럿이면 S3 → S5 → EBM → HGB 순.
 
 실행: python3 eda/15_photo_candidates.py
+      python3 eda/15_photo_candidates.py --xgb   로지스틱 대 D1C XGBoost (탐색 — 첫 비교 결과를 본 뒤 더함)
 """
 import sys
 import time
@@ -18,7 +19,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "prep"))
 import photo_data as P   # noqa: E402
 import photo_model as PM  # noqa: E402
 
-KINDS = ["logit", "s3", "s5", "ebm", "hgb"]          # 뒤의 넷은 단순한 순서
+XGB = "--xgb" in sys.argv
+KINDS = ["logit", "xgb"] if XGB else ["logit", "s3", "s5", "ebm", "hgb"]   # 뒤의 넷은 단순한 순서
 COLS = P.INPUTS["B"]
 
 
@@ -39,9 +41,9 @@ for target in P.TARGETS:
     cv = {k: np.zeros(len(y)) for k in KINDS}
     for tr, te in StratifiedGroupKFold(5, shuffle=True, random_state=PM.SEED).split(X, strata, psu):
         for k in KINDS:
-            cv[k][te] = PM.fit_predict(COLS, X, y, tr, te, k)
+            cv[k][te] = PM.fit_predict(COLS, X, y, tr, te, k, psu, strata)
     tr, te = np.flatnonzero(year < 2024), np.flatnonzero(year == 2024)
-    tc = {k: PM.fit_predict(COLS, X, y, tr, te, k) for k in KINDS}
+    tc = {k: PM.fit_predict(COLS, X, y, tr, te, k, psu, strata) for k in KINDS}
 
     print(f"\n━━ {target} — {len(y):,}명 · 양성 {int(y.sum()):,}명 ({time.time() - t0:.0f}초) ━━")
     passed = {k: True for k in KINDS[1:]}
@@ -58,4 +60,8 @@ for target in P.TARGETS:
     final[target] = winners[0] if winners else "logit"
     print(f"  ⇒ 통과: {winners or '없음'} → {final[target]}")
 
-print("\n결정:", final)
+print("\n결정" + (" (탐색 — 교체 근거로 쓰지 않는다)" if XGB else "") + ":", final)
+if XGB:
+    import pandas as pd
+    print("\nXGBoost 가 학습 자료 안에서 고른 설정 (대상마다 교차검증 5겹, 그다음 시점 검증):")
+    print(pd.DataFrame(PM.XGBD1C.LOG).to_string())
