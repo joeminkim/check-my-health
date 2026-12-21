@@ -78,7 +78,9 @@ chk("컴파일 캐시(.pyc)를 보내지 않는다", not [f for f in 올라감 i
 # 처음에는 "보내야 할 것이 전부 있나" 만 봤다. 그것은 **한쪽 방향만 보는 검산**이다 —
 # public/ 이나 prep/ 에 파일이 하나 생기면 올라가는 수가 늘어도 통과한다.
 # 새 CSS·JS 를 추가할 때는 이 목록에도 같이 적는다. 적는 것을 잊으면 검산이 막는다.
-보낼것 = {"api/index.py", "prep/app_input.py", "prep/model.py", "prep/features.py",
+보낼것 = {"prep/photo_input.py", "prep/photo_extract.py", "public/photo.html",
+          "models/photo_hba1c_v1.onnx", "models/photo_uric_v1.onnx", "models/photo_acr_v1.onnx",
+          "api/index.py", "prep/app_input.py", "prep/model.py", "prep/features.py",
           "prep/store.py",
           "models/dm_risk_v1.onnx", "models/dm_risk_v1.json",
           "models/lipid_risk_v1.onnx", "models/lipid_risk_v1.json",

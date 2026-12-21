@@ -1,0 +1,51 @@
+"""합성 입력과 가짜 Gemini 응답으로 사진에서 결과까지 검산한다."""
+import io
+import json
+import os
+import sys
+from pathlib import Path
+from unittest.mock import patch
+
+from fastapi.testclient import TestClient
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from api.index import app, photo_extract
+
+sample = dict(age=35, male=1, fasted=True, diabetes=False, pregnant=False, menstruating=False,
+              glu=102, ast=28, alt=35, hb=15.2, crea=0.98, upro=0, sbp=125, dbp=82, ht=175,
+              wt=78, wc=86, hba1c=None, uric=None, acr=None)
+
+with TestClient(app) as client, patch.dict(os.environ, GEMINI_API_KEY=""):
+    def predict(**overrides):
+        return client.post("/api/photo/predict", json=sample | overrides)
+
+    assert client.get("/photo.html").status_code == 200
+    assert not client.get("/api/photo/fields").json()["enabled"]
+    result = predict().json()
+    print(result)
+    assert set(result) == {"hba1c", "uric", "acr"}
+    assert all(0 < v["probability"] < 1 for v in result.values())
+    for bad in [dict(age=18), dict(pregnant=True), dict(upro=3), dict(glu=None), dict(fasted=1),
+                dict(crea=0), dict(male=True), dict(dbp=130), dict(uric=-1), dict(extra=1)]:
+        assert predict(**bad).status_code == 422
+    for condition in [dict(glu=110), dict(fasted=False), dict(diabetes=True)]:
+        assert "reason" in predict(**condition).json()["hba1c"]
+    assert "reason" in predict(menstruating=True).json()["acr"]
+    assert predict(uric=6.2).json()["uric"] == {"measured": 6.2}
+    path = "/api/photo/extract"
+    assert client.post(path).status_code == 503
+    os.environ["GEMINI_API_KEY"] = "mock"
+    assert client.post(path).status_code == 400
+    headers = {"content-type": "image/jpeg", "x-photo-consent": "yes"}
+    assert client.post(path, headers=headers, content=b"bad").status_code == 400
+    assert client.post(path, headers=headers, content=b"x"*3000001).status_code == 413
+    rows = [dict(code=k, value=v, unit=u) for k, v, u in [
+        ("glu", "99", "mg/dL"), ("upro", "±", ""), ("hb", "132", "g/L"),
+        ("acr", "<3", "mg/g"), ("ast", "20", "U/L"), ("ast", "21", "U/L")]]
+    reply = {"candidates": [{"content": {"parts": [{"text": json.dumps(rows)}]}}]}
+    with patch.object(photo_extract, "urlopen", return_value=io.BytesIO(json.dumps(reply).encode())):
+        r = client.post(path, headers=headers, content=b"\xff\xd8\xfftest\xff\xd9")
+        assert r.json() == {"glu": 99, "upro": 1}
+    with patch.object(photo_extract, "urlopen", side_effect=TimeoutError):
+        assert client.post(path, headers=headers, content=b"\xff\xd8\xfftest\xff\xd9").status_code == 502
+print("사진 API 검산 통과")

@@ -191,6 +191,15 @@ for 이름 in ("dm_risk_v1", "lipid_risk_v1", "uric_risk_v1"):
     except ValueError as e:
         chk(f"{이름} 이 저장된 기대 확률을 재현한다", False, f"({e})")
 
+# 가상 검진표 한 장으로 로그 변환과 모델별 출력 순서까지 확인한다.
+photo = api.photo_input.predict(dict(
+    age=35, male=1, fasted=True, diabetes=False, pregnant=False, menstruating=False,
+    glu=102, ast=28, alt=35, hb=15.2, crea=0.98, upro=0, sbp=125, dbp=82, ht=175,
+    wt=78, wc=86, hba1c=None, uric=None, acr=None))
+for name, expected in {"hba1c": 0.012655556201934814, "uric": 0.3078785836696625,
+                       "acr": 0.009959191083908081}.items():
+    chk(f"사진 모델 {name} 확률 재현", abs(photo[name]["probability"] - expected) < 1e-6)
+
 # **"무엇이 올라가나" 는 여기서 보지 않는다.** 업로드가 빌드보다 먼저이므로
 # 그때는 이미 다 올라가 있고, `.vercelignore` 자체가 배포에 없어서 읽을 수도 없다.
 # 그 검사는 `checks/check_bundle.py` 가 **업로드 전에** 한다 — D-061.
