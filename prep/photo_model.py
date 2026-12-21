@@ -2,19 +2,23 @@
 
 make(cols, kind)
   logit   표준화 + L2 로지스틱 (기존 앱과 같은 C=1)
+  s3, s5  연속값을 3차 스플라인(굽힘점 3·5개, 분위수 위치)으로 넣은 로지스틱
+  ebm     Explainable Boosting Machine (interpret-core 기본값)
+  hgb     sklearn HistGradientBoosting (기본값, 조기 종료는 학습 자료의 10% 로)
 요단백은 3단계 원핫, 성별은 0/1. 입력 열 이름은 prep/photo_data.py 의 INPUTS.
 """
 import numpy as np
 from sklearn.compose import ColumnTransformer
+from sklearn.ensemble import HistGradientBoostingClassifier
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import roc_auc_score
 from sklearn.pipeline import Pipeline
-from sklearn.preprocessing import OneHotEncoder, StandardScaler
+from sklearn.preprocessing import OneHotEncoder, SplineTransformer, StandardScaler
 
 import photo_data as P
 
 SEED, BOOT = 0, 2000
-KINDS = ("logit",)
+KINDS = ("logit", "s3", "s5", "ebm", "hgb")
 
 
 def _num(cols):
@@ -22,8 +26,19 @@ def _num(cols):
 
 
 def make(cols, kind="logit"):
+    if kind == "ebm":
+        from interpret.glassbox import ExplainableBoostingClassifier
+        return ExplainableBoostingClassifier(
+            feature_types=["nominal" if c in ("male", "upro") else "continuous" for c in cols],
+            random_state=SEED)
+    if kind == "hgb":
+        return HistGradientBoostingClassifier(
+            categorical_features=[c == "upro" for c in cols], early_stopping=True, random_state=SEED)
     if kind == "logit":
         cont = ("연속", StandardScaler(), _num(cols))
+    elif kind in ("s3", "s5"):
+        cont = ("곡선", SplineTransformer(n_knots=int(kind[1]), degree=3, knots="quantile",
+                                        extrapolation="linear", include_bias=False), _num(cols))
     else:
         raise ValueError(kind)
     blocks = [cont]
