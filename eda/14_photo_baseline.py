@@ -7,7 +7,7 @@
   교차검증   2022–23 + 2024 학습 절반, 조사구 단위 5겹 (층 = 정답 × 연도)
   시점 검증  2022–23 학습 → 2024 학습 절반 채점
 합격: AUROC 차이(뒤 − 앞)의 95% 구간 하한이 두 평가 모두에서 0 초과.
-구간: 같은 사람끼리, 연도 안에서 조사구를 2,000번 다시 뽑는다 (eda/05_candidates.py 의 boot 와 같은 방식).
+구간: 같은 사람끼리, 연도 안에서 조사구를 2,000번 다시 뽑는다 (prep/photo_model.py 의 boot).
 Brier·평균 예측·상위 10/20/30% 가 찾는 양성은 기록만 한다 (D-049).
 
 실행: python3 eda/14_photo_baseline.py [--lipid]
@@ -16,48 +16,17 @@ import sys
 from pathlib import Path
 
 import numpy as np
-from sklearn.compose import ColumnTransformer
-from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import brier_score_loss, roc_auc_score
 from sklearn.model_selection import StratifiedGroupKFold
-from sklearn.pipeline import Pipeline
-from sklearn.preprocessing import OneHotEncoder, StandardScaler
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "prep"))
 import photo_data as P   # noqa: E402
+import photo_model as PM  # noqa: E402
+from photo_model import boot, fit_predict  # noqa: E402
 
 LIPID = "--lipid" in sys.argv
 BASE, CAND = ("B", "A") if LIPID else ("age_sex", "B")
-BOOT, SEED, TOPS = 2000, 0, (0.1, 0.2, 0.3)
-
-
-def make(cols):
-    num = [c for c in cols if c not in ("male", "upro")]
-    blocks = [("연속", StandardScaler(), num)]
-    if "male" in cols:
-        blocks.append(("성별", "passthrough", ["male"]))
-    if "upro" in cols:
-        blocks.append(("요단백", OneHotEncoder(categories=[P.UPRO_LEVELS]), ["upro"]))
-    return Pipeline([("준비", ColumnTransformer(blocks)), ("모델", LogisticRegression(max_iter=2000))])
-
-
-def fit_predict(cols, X, y, tr, te):
-    return make(cols).fit(X.iloc[tr][cols], y[tr]).predict_proba(X.iloc[te][cols])[:, 1]
-
-
-def boot(y, p1, p0, year, psu):
-    """(차이, 하한, 상한). 연도 안에서 조사구를 다시 뽑는다. 순서는 정렬로 못 박는다."""
-    groups = {}
-    for j, (yr, q) in enumerate(zip(year, psu)):
-        groups.setdefault(yr, {}).setdefault(q, []).append(j)
-    blocks = {yr: [np.array(g[q]) for q in sorted(g)] for yr, g in sorted(groups.items())}
-    rng = np.random.default_rng(SEED)
-    d = []
-    for _ in range(BOOT):
-        jj = np.concatenate([np.concatenate([bl[i] for i in rng.integers(0, len(bl), len(bl))])
-                             for bl in blocks.values()])
-        d.append(roc_auc_score(y[jj], p1[jj]) - roc_auc_score(y[jj], p0[jj]))
-    return roc_auc_score(y, p1) - roc_auc_score(y, p0), *np.percentile(d, [2.5, 97.5])
+SEED, TOPS = PM.SEED, (0.1, 0.2, 0.3)
 
 
 def record(y, p):
