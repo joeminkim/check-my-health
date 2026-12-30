@@ -11,7 +11,7 @@
 [project]
 name = "dm-risk-api"
 version = "1.0.0"
-description = "당뇨 위험 예측 API — ONNX 로만 예측한다"
+description = "건강검진 예측 API — 설문과 결과지 수치로 예측한다. ONNX 로만 계산한다"
 requires-python = "==3.12.*"
 
 # 배포에 가는 것. **sklearn 과 scipy 는 없다** — 예측에 쓰이지 않고 둘이 154 MB 다 (D-056).

@@ -6,9 +6,8 @@
 # 금지 목록 방식이면 새 폴더가 생길 때마다 막는 줄을 기억해야 하고,
 # 한 번 잊으면 올라간다. 허용 목록은 잊으면 배포가 깨질 뿐이다.
 #
-# **주 경로는 이 파일이 아니라 Git 연결 배포다.** 그쪽은 빌드 환경이 커밋된
-# 파일만 보므로 data/ 가 .gitignore 에 있는 것으로 이미 막힌다. 이 파일은
-# CLI 로 올릴 때를 위한 두 번째 겹이다 — D-060.
+# **배포는 CLI 로 한다** (`vercel deploy --prod`). Vercel 에 Git 을 연결하지 않아
+# GitHub 에 푸시해도 배포되지 않는다. 그래서 원자료를 막는 것은 이 파일이다.
 
 /*
 
@@ -28,8 +27,8 @@
 # 막고, 보낼 파일만 되돌린다. 앞으로 prep/ 에 뭘 더해도 저절로 올라가지 않는다.
 # 빠뜨리면 배포가 깨지지만, 그건 검산이 잡고 조용히 새지 않는다.
 #
-# 보내는 넷은 서버가 실제로 부르는 것이다.
-#   api/index.py → app_input · model · store
+# 보내는 여섯은 서버가 실제로 부르는 것이다. 사진용 둘은 파일 맨 아래에서 되돌린다.
+#   api/index.py → app_input · model · store · photo_input · photo_extract
 #   app_input.py → features · model
 #   model.py     → features
 # **data.py 는 보내지 않는다.** 원자료를 읽는 코드다. import 를 함수 안으로 옮겨

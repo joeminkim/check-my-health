@@ -1,6 +1,6 @@
-"""당뇨 위험 예측 API.
+"""건강검진 예측 API — 설문 카드 셋(혈당·혈중 지질·요산)과 결과지 예측 셋.
 
-**sklearn 을 쓰지 않는다.** 예측은 `models/dm_risk_v1.onnx` 와 `onnxruntime` 으로만
+**sklearn 을 쓰지 않는다.** 예측은 `models/*.onnx` 와 `onnxruntime` 으로만
 한다. sklearn 경로는 scipy 까지 270 MB, ONNX 경로는 197 MB 다 — 둘 다 Vercel 의
 Python 상한 500 MB 안에 들지만, **덜 가져가면 cold start 가 짧고 버전에 묶이지
 않는다** (D-056). 그래서 이 파일은 `prep/model.py` 에서
@@ -10,8 +10,10 @@ Python 상한 500 MB 안에 들지만, **덜 가져가면 cold start 가 짧고 
 `prep/model.py` 안에서도 함수 안에서만 import 된다. `checks/check_api.py` 가
 실제로 안 올라왔는지 확인한다.
 
-**입력을 로그에 남기지 않는다.** 남기는 것은 상태 코드와 걸린 시간뿐이다.
-건강 문항 열넷은 본인 것이고, 우리가 보관할 이유가 없다.
+**입력을 실행 로그에 남기지 않는다.** 로그에는 메서드·경로·상태 코드·걸린 시간만 찍는다
+(저장에 실패하면 세션 ID 도 찍는다).
+**설문의 답·결과·접속 정보는 저장소에 남긴다** (`prep/store.py`). 결과지 화면의
+사진과 수치는 저장하지 않는다. 사진은 읽으려고 Google Gemini 로 보낸다.
 
     uvicorn api.index:app --reload         로컬 실행
     python3 checks/check_deploy.py         배포 번들만으로 도는지 (빌드 때 돌린다)

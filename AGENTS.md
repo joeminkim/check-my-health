@@ -51,9 +51,11 @@ python3 checks/check_screen.py         # 85/85 (화면이 파이썬과 어긋나
 python3 checks/check_event.py          # 83/83
 node    checks/flow.js                 # 83/83 (화면을 실제로 돌려 본다)
 python3 checks/check_cards.py          # 98/98 (카드 셋 · /api/cards)
-python3 checks/check_deploy.py         # 29/29 (배포 번들만으로 · 빌드 때)
+python3 checks/check_deploy.py         # 29/29 (배포 번들만으로 · 빌드 때 · httpx 가 없으면 HTTP 검사를 건너뛰어 수가 준다)
 python3 checks/check_photo.py          # 151/151 (결과지 사진 · 모의 Gemini · -O 로도 같아야 한다)
+python3 checks/check_bundle.py         # 8/8   (배포에 올라갈 파일 목록)
 python3 prep/app_input.py              # 87/87
+python3 prep/store.py                  # 17/17 (저장)
 ```
 
 - 숫자나 사실을 보고하기 전에 그 명령을 직접 돌린다. 반올림된 표시값을 기대값으로 쓰지 않는다.

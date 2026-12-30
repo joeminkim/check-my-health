@@ -1,7 +1,9 @@
-"""배포 번들만으로 API 가 도는지 확인한다. **빌드 때 돌려서 실패하면 배포를 막는다.**
+"""배포 번들만으로 API 가 도는지 확인한다. **빌드 때 돌린다.**
 
-계획의 세 겹 중 가운데다 — 버전 고정(`api/requirements.txt`) · **빌드 때 검산(이 파일)** ·
-서버 시작 때 검산(`api/main.py` 의 `_warm`).
+실패했을 때 Vercel 이 배포를 막는지는 확인하지 않았다 (`pyproject.toml`).
+
+계획의 세 겹 중 가운데다 — 버전 고정(`pyproject.toml`) · **빌드 때 검산(이 파일)** ·
+서버 시작 때 검산(`api/index.py` 의 `_warm`).
 
 왜 따로 필요한가. `check_api.py` 는 **sklearn 이 깔린 개발 환경**에서 돈다. 그래서
 "안 올라왔다" 만 확인하고, 배포 환경처럼 **없을 때도 도는지**는 확인하지 못한다.
@@ -34,7 +36,7 @@ class 차단(importlib.abc.MetaPathFinder):
     def find_spec(self, name, path=None, target=None):
         if 막나(name):
             raise ImportError(f"배포 환경에 없는 모듈이다: {name} "
-                              f"(api/requirements.txt 에 없다)")
+                              f"(pyproject.toml 의존성에 없다)")
         return None
 
 sys.meta_path.insert(0, 차단())
@@ -168,8 +170,7 @@ pv = (ROOT / ".python-version").read_text().strip() if (ROOT / ".python-version"
 chk("파이썬 버전을 못 박았다", pv in ("3.12", "3.13", "3.14"), f"({pv})")
 
 # **등록된 모델을 전부 본다.** 하나만 보면 다른 모델이 번들에 안 들어가거나 바뀐 것을
-# 못 잡는다 — 지금 API 는 당뇨만 부르지만 지질·요산 파일도 함께 올라간다
-# (docs/api_contract_cards.md 9절).
+# 못 잡는다 — 설문 API 가 셋을 모두 부른다 (docs/api_contract_cards.md 9절).
 #
 # `.joblib` 은 **일부러 확인하지 않는다.** 배포에 sklearn 이 없어 되읽을 수 없고,
 # 그래서 번들에도 보내지 않는다. 여기서 보는 것은 ONNX 와 그 메타데이터 둘뿐이다.

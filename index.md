@@ -1,17 +1,28 @@
 # python_modeling 폴더 안내
 
-생활습관과 신체 계측만으로, 피검사를 했을 때 이상 소견이 나올 확률을 예측하는 프로젝트다. 데이터는 **국민건강영양조사 9기(2022–2024)**를 쓴다.
+아직 받지 않은 검사에서 기준을 벗어난 수치가 나올 확률을 예측하는 프로젝트다. 설문 답으로 예측하는 화면과, 검진 결과지의 수치로 예측하는 화면이 있다. 데이터는 **국민건강영양조사 9기(2022–2024)**를 쓴다.
 
-**지금 상태 (2026-12-15)** — 모델과 화면이 모두 돌아간다. **https://check-my-health.vercel.app** 에 배포돼 있다. 남은 것은 2024년 test 절반으로 하는 최종 평가다.
+**지금 상태 (2026-12-30)** — 두 화면 모두 **https://check-my-health.vercel.app** 에 배포돼 있다. 남은 것은 2024년 test 절반으로 하는 최종 평가다. 사진 읽기는 켜져 있고 **호출 제한은 아직 없다** (`docs/photo_design.md`).
 
-| | |
-|---|---|
-| 대상자 | 만 19세 이상 · 임신 중 아님 · 당뇨 진단 이력 없음 · 공복 8시간 채혈 완료 → **9,256명**, 체질량지수 결측 132명을 빼고 **9,124명** |
-| 타겟 | 공복혈당 110 mg/dL 이상 **또는** 당화혈색소 6.1% 이상 → 양성 **1,210명 (13.26%)** |
-| 주 모델 | 입력 11개(앱 12칸) 로지스틱. 비교 모델 9개, 기준선 나이+체질량지수 |
-| 성적 | 조사구 5겹 교차검증 · AUROC **0.767** · Brier **0.104**. 겹 간 표준편차가 0.0086 이라 셋째 자리 아래는 읽지 않는다 (`eda/04_baseline.ipynb` 셀 9) |
-| 배포 | FastAPI + ONNX Runtime. 서버에 sklearn 을 올리지 않는다 |
-| 2024년 | 조사구를 층마다 **절반씩 test / 학습**으로 나눴다 (2026-12-15). 학습 절반은 탐색에 쓰기 시작했고, **test 절반은 아직 열지 않았다** → `docs/test_set_policy.md` |
+### 모델 여섯
+
+공통 조건은 만 19세 이상, 임신 중 아님이다. AUROC 는 개발 자료를 조사구 단위로 나눈 5겹 교차검증 값이고, 해당하는 사람과 아닌 사람을 순서대로 가르는 정도를 뜻한다. 최종 성적이 아니다. 정답과 대상자가 달라 **줄끼리 견주지 않는다.**
+
+| 화면 | 정답 | 학습한 사람 (양성) | 입력 | AUROC | 근거 |
+|---|---|---:|---|---:|---|
+| 설문 | 공복혈당 110 mg/dL 이상 또는 당화혈색소 6.1% 이상 | 9,124 (1,210) | 11개 | 0.767 | `eda/04_baseline.ipynb` |
+| 설문 | 총콜레스테롤 240 이상, 중성지방 200 이상, LDL 160 이상, HDL 40 미만 중 하나 이상 (mg/dL) | 6,982 (1,963) | 9개 | 0.677 | `eda/07_lipid.py` |
+| 설문 | 요산 7.0 mg/dL 이상 | 10,640 (984) | 11개 | 0.828 | `prediction_targets.md` 5절 |
+| 결과지 | 당화혈색소 6.1% 이상 (8시간 공복, 공복혈당 110 mg/dL 미만, 당뇨 진단·치료 없음) | 9,686 (288) | 11개 + 나이·성별 | 0.863 | `docs/photo_targets.md` |
+| 결과지 | 요산 7.0 mg/dL 이상 | 12,750 (1,166) | 11개 + 나이·성별 | 0.870 | 〃 |
+| 결과지 | 소변 알부민/크레아티닌비 30 mg/g 이상 (생리 중 제외) | 12,339 (867) | 11개 + 나이·성별 | 0.866 | 〃 |
+
+- 설문의 혈당 모델은 당뇨 진단이 없고 8시간 이상 공복인 사람만 학습했다. 결과지 모델은 입력 11개가 모두 있어야 계산한다.
+- 70세 이상 여성의 요산 확률은 두 화면 모두 숨긴다 (`docs/calibration_age_sex.md`).
+- 요산의 AUROC 는 성별 차이가 크게 끌어올린다. 설문 모델은 성별 안에서 0.68 쯤이다 (`docs/api_contract_cards.md` 11절).
+- 설문 모델은 2022–23년, 결과지 모델은 거기에 2024년 학습 절반을 더해 학습했다. **2024년 test 절반의 성능은 아직 재지 않았다.** 나누기 전에 2024년 전체의 일부 집계를 본 적은 있다 → `docs/test_set_policy.md`
+- 모두 로지스틱 회귀이고, 설문의 요산만 나이와 체질량지수에 스플라인을 쓴다.
+- 서버는 FastAPI + ONNX Runtime 이다. sklearn 을 올리지 않는다.
 
 ```
 python_modeling/
@@ -19,14 +30,16 @@ python_modeling/
 ├── index.md        ← 이 문서. 폴더 안을 자세히
 ├── AGENTS.md       작업 규칙. CLAUDE.md 는 이것을 불러오는 한 줄
 ├── *.md            현재 쓰는 정리 문서
-├── docs/           자료 읽기 노트 · 결정 로그 · 앱 입력 명세 · 그림
+├── docs/           자료 읽기 노트 · 앱 명세와 설계 · 평가 기록 · 그림
 ├── prep/           데이터 적재 · 입력 변환 · 모델 · 기록 (앱이 쓰는 코드)
 ├── eda/            노트북과 탐색 스크립트
 ├── models/         저장된 모델과 메타데이터
 ├── api/            배포용 FastAPI (api/index.py 가 Vercel 진입점)
-├── public/         화면 (index.html 한 장 — 채팅식 설문과 결과)
+├── public/         화면 (index.html 설문 · photo.html 결과지 · og.png 링크 미리보기 그림)
 ├── checks/         검산 코드
 ├── html/           검토·발표용 한 장짜리 정리
+├── 보기.py         저장된 기록을 눈으로 본다. 화면에는 IP 를 안 찍지만 CSV 에는 그대로 담긴다
+├── 미리보기그림.py  public/og.png 를 그린다
 ├── pyproject.toml  배포 설정 단일 출처 — 진입점·의존성 고정·파이썬 3.12
 ├── .vercelignore   허용 목록. **원자료가 올라가지 않게 막는다**
 ├── archive/        지난 단계 문서 (**git 밖**. 이 저장소를 받은 사람에게는 없다)
@@ -61,10 +74,14 @@ python_modeling/
 | `diabetes_background.md` | 당뇨의 단계·진단기준·검사 지표 정리 (2025 대한당뇨병학회 지침·합의문, Lee 2012 점수), 국가건강검진의 혈당 검사, 타겟 정의 선택지 |
 | `prior_prediction_models.md` | **입력 쪽 정리.** 2025 지침 위험인자 10개(원문 확인)와 설문·계측 선행 예측모델 3편의 변수·중요도·성능·한계 |
 | `test_set_policy.md` | **2024년 운영 원칙.** 2026-12-15 에 조사구 절반씩 test/학습으로 나누는 설계 변경을 더했다. 나누는 규칙·분할 결과·목록 해시 |
-| `eval_plan_dev24.md` | 2024년 학습 절반을 더한 뒤의 평가 계획. **돌리기 전에** 적는다 |
+| `eval_plan_dev24.md` · `eval_plan_lipid_dev24.md` | 2024년 학습 절반을 더한 뒤의 평가 계획과 결과 (당뇨 · 이상지질). 계획은 **돌리기 전에** 적는다 |
+| `calibration_age_sex.md` | 설문 모델 셋의 예측 확률과 실제 해당률을 나이·성별 칸마다 견준 기록. 70세 이상 여성의 요산 확률을 숨기는 근거 |
 | `data_dictionary.md` · `.csv` · `_codes.csv` | 변수 사전. 연도별 존재 여부·코드·결측 |
-| `app_questions.md` | **앱 입력 명세 12칸.** 질문 문구 · 보기 · 건너뛰기 · 모름 처리 · 모델에 들어갈 값 |
-| `app_script.md` | **화면 대본.** 말풍선 문구와 흐름. 관문(적용 대상 아님)에서 무엇을 말하는지 |
+| `app_questions.md` | **설문 입력 명세.** 질문 문구 · 보기 · 건너뛰기 · 모름 처리 · 모델에 들어갈 값 |
+| `api_contract_cards.md` | **설문 카드 셋의 API 계약.** 카드마다 누구를 막는지, 응답 모양, 문구 결정 |
+| `photo_targets.md` | 결과지 화면의 예측 대상·입력·인원과 모델 비교 |
+| `photo_design.md` | 결과지 사진을 읽고 값을 채우는 규칙, 시험 결과, 남은 위험 |
+| `app_script.md` | **설문 화면 대본.** 말풍선 문구와 흐름. 관문(적용 대상 아님)에서 무엇을 말하는지 |
 | `verification_review.md` | 외부 검토에서 나온 지적과 처리 상태 |
 | `eda_*.png` | 노트북이 그린 그림 (대상자 흐름 · 입력 분포 · 보정 · 학습 곡선 · 가족력) |
 
@@ -75,9 +92,15 @@ python_modeling/
 | `features.py` | ○ | 허용 목록 43개 열 → 입력 변수. 금지 열을 읽으면 멈춘다 |
 | `model.py` | ○ | **전처리 규칙의 유일한 출처.** 노트북도 여기서 가져다 쓴다. 학습·저장·불러오기. 예측은 `predict()` 로만 |
 | `app_input.py` | ○ | **앱의 답을 해석하는 일만.** 보기 → 원자료 코드 · 나이 상한 · 입력 검사. 코드 → 모델 값 변환은 `features.py` 함수를 그대로 부른다 |
-| `store.py` | ○ | 답과 결과를 남긴다. **어디에 남기는지는 이 파일만 안다** (Upstash → 파일 → 사실만) |
+| `store.py` | ○ | 답과 결과를 남긴다. **어디에 남기는지는 이 파일만 안다** (Upstash → 파일 → 실패 사실과 세션 ID 만 출력). 화면에 숨긴 확률도 남긴다 |
 | `data.py` | ✕ | 원자료 적재와 대상자·타겟 정의. **2022–2023년만 읽는다** (`DEV_YEARS` 검사) |
 | `data_dev24.py` | ✕ | 위에 **2024년 학습 절반**을 더해 읽는다. `data.py` 는 그대로 둔다 — 지금 배포된 모델이 어느 자료로 학습됐는지가 흐려지지 않게 |
+| `photo_input.py` | ○ | 결과지 수치의 범위 검사, 적용 조건, 예측 |
+| `photo_extract.py` | ○ | Gemini 가 옮긴 글을 값으로 바꾸고 여러 장을 합친다. **의심스러우면 비운다** |
+| `data_lipid.py` · `data_lipid_dev24.py` | ✕ | 이상지질의 대상자·정답. 뒤의 것은 2024년 학습 절반까지 |
+| `model_lipid.py` · `uric_model.py` | ✕ | 이상지질 · 요산 모델의 학습과 저장 |
+| `photo_data.py` · `photo_model.py` | ✕ | 결과지 모델의 대상자·정답·입력, 모델과 평가 도구 |
+| `export_photo.py` | ✕ | 결과지 모델 셋을 학습해 ONNX 로 저장한다 |
 | `split_hn24.py` | ✕ | 2024년 조사구를 층마다 절반씩 test/학습으로 나눈다. **한 번만 돈다** (결과 파일이 있으면 멈춘다) |
 
 `배포` 칸이 ✕ 인 것은 `.vercelignore` 가 막는다. 원자료를 읽는 코드가 서버에 없으면 읽을 수가 없다.
@@ -92,14 +115,21 @@ python_modeling/
 | `04_baseline.ipynb` | 기준선·비교 모델·주 모델 비교. Brier · 보정 그림 · 구간별 표 |
 | `05_candidates.py` | **후보 비교.** 현행(A) 대 스플라인 로지스틱 2 · EBM 6 · XGBoost 12. 교체 조건을 결과 보기 전에 적었고, 불통과 → A 유지 |
 | `06_family_history.py` | **탐색.** 가족의 다른 병력 4가지를 더하면? 성능 변화 없음 → 넣지 않는다 |
+| `07_lipid.py` · `08_lipid_dev24.py` | 이상지질 모델의 기준선 비교, 2024년 학습 절반을 더한 평가 |
+| `08_vitd.py` · `09_vitd_baseline.py` | 비타민D 후보 검토. 나이·성별보다 낫지 않아 **보류** |
+| `10_uric_count.py` · `11_uric_baseline.py` · `12_uric_calib_sex.py` | 요산의 인원, 기준선 비교, 성별 보정 |
+| `13_photo_count.py` · `14_photo_baseline.py` · `15_photo_candidates.py` | 결과지 모델의 인원, 기준선 비교, 다른 모델 비교 |
+| `16_photo_extract.py` | 사진 읽기를 가상 결과지로 채점한다 |
 
 ## models/ — 저장된 모델
 
 | 파일 | 내용 |
 |---|---|
-| `dm_risk_v1.joblib` | 9,124명 전원으로 학습한 주 모델(전처리 포함 한 덩어리) |
-| `dm_risk_v1.onnx` | 배포에 가는 것. sklearn 없이 돈다 |
-| `dm_risk_v1.json` | 학습 코드의 내용 해시 · 입력 목록 · 라이브러리 버전 · 자료 없이 되는 검산용 입력 6줄과 기대 확률 |
+| `dm_risk_v1.*` · `lipid_risk_v1.*` · `uric_risk_v1.*` | 설문 모델 셋 (혈당 · 혈중 지질 · 요산). 아래 세 형식으로 있다 |
+| `….joblib` | 학습한 모델. 전처리까지 한 덩어리. 배포하지 않는다 |
+| `….onnx` | 배포에 가는 것. sklearn 없이 돈다 |
+| `….json` | 학습 코드의 내용 해시 · 입력 목록 · 라이브러리 버전 · 자료 없이 되는 검산용 입력 6줄과 기대 확률 |
+| `photo_hba1c_v1.onnx` · `photo_uric_v1.onnx` · `photo_acr_v1.onnx` | 결과지 모델 셋. ONNX 만 있고 메타데이터 파일은 없다 |
 
 ## checks/ — 검산 코드
 
@@ -110,7 +140,7 @@ python_modeling/
 | `check_codebook_vs_md.py` | 코드북 csv ↔ IV장 md: 변수의 코드·뜻이 양방향으로 일치하는지 |
 | `check_data_vs_codebook.py` | 실제 데이터 ↔ 코드북: 지침서에 없는 값이 나오는지, 모든 열이 코드북에 있는지 |
 | `build_data_dictionary.py` | 변수 사전을 만들고 같이 검산한다 |
-| `extract_hn24_columns.py` | 2024년 파일에서 **열 이름만** 뽑는다. 2024년 경로가 적힌 스크립트를 이 파일로 제한한다 |
+| `extract_hn24_columns.py` | 2024년 파일에서 **열 이름만** 뽑는다. 2024년 경로를 적어도 되는 스크립트는 `docs/test_set_policy.md` 의 예외 목록에 있다 |
 | `check_no_leakage.py` | **금지 열이 입력에 들어가지 않는지** |
 | `check_model_load.py` | 저장된 모델의 로드 검산이 실제로 막는지 — 확률 틀기·키 지우기·줄 줄이기·**NaN·inf**. `python3 -O` 에서도 같아야 한다 |
 | `check_app_path.py` | **앱 경로와 자료 경로가 같은 입력을 만드는지** — 9,124명 전원 대조 |
@@ -118,6 +148,8 @@ python_modeling/
 | `check_onnx.py` | **커밋된** `.onnx` 가 sklearn 과 같은 확률을 내는지 — D-054 |
 | `check_eligibility.py` | **앱의 적용 대상 게이트가 학습 대상자 정의와 같은지** — 원자료 13,194명 양방향 — D-055 |
 | `check_api.py` | **API 응답** — 400/422/503 을 가르는지, 적용 대상 아닌 사람에게 확률 칸이 없는지, sklearn 이 안 올라왔는지. **검산이 실제 기록에 시험 줄을 남기지 않는지도 본다** — D-056 |
+| `check_cards.py` | `/api/cards` 가 계약대로 답하는지 — 막힌 카드, 숨긴 확률, 상태 코드 |
+| `check_uric_model.py` | 저장된 요산 모델이 학습 코드·자료와 맞는지 |
 | `check_event.py` | 화면이 보내는 사건(`/api/event`)을 서버가 거르는지 — 모르는 이름·빠진 자리·남의 자리 값 |
 | `check_screen.py` | 화면(`public/index.html`)이 명세와 맞는지 — 질문·관문·결과 카드·눌러서 묻기 |
 | `flow.js` | **실제 `index.html` 의 자바스크립트를 꺼내 돌린다.** 브라우저 없이. 사건이 맞는 때에 맞는 이름으로 나가나 |
@@ -130,24 +162,7 @@ python_modeling/
 
 각 스크립트 맨 위에 "예상 출력"이 적혀 있다. 그 밖의 결과가 나오면 새로 확인할 것.
 
-**코드를 바꾼 뒤 돌릴 것** (2026-12-15 기준 전부 통과):
-
-```
-python3 checks/check_no_leakage.py     # 15/15
-python3 checks/check_model_load.py     #   8/8
-python3 checks/check_app_path.py       # 21/21
-python3 checks/check_drink_recode.py   #   8/8
-python3 checks/check_onnx.py           #   8/8
-python3 checks/check_eligibility.py    #   7/7
-python3 checks/check_api.py            # 77/77
-python3 checks/check_event.py          # 82/82
-python3 checks/check_screen.py         # 54/54
-node     checks/flow.js                # 38/38
-python3 checks/check_bundle.py         #   8/8
-python3 checks/check_deploy.py         # 18/18   (배포 번들만으로 · 빌드 때)
-python3 checks/check_dev24.py          #   7/7
-python3 prep/app_input.py              # 44/44
-```
+**코드를 바꾼 뒤 돌릴 것과 통과 개수는 [`AGENTS.md`](AGENTS.md) 에만 적는다.** 두 곳에 적었더니 이쪽만 낡았다.
 
 ## html/ — 검토·발표 자료
 
