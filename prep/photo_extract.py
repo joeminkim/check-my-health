@@ -1,14 +1,25 @@
 """Gemini에 검진표 한 장을 보내고 단위와 값이 확인되는 항목만 반환한다."""
 import base64
 import json
+import unicodedata
 from urllib.request import Request, urlopen
 
 from photo_input import FIELDS, valid
 
 URL = "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent"
-PROTEIN = {"음성": 0, "-": 0, "−": 0, "±": 1, "+/-": 1, "미량": 1,
-           "약양성": 1, "양성": 2, "+": 2, "++": 2, "+++": 2, "++++": 2,
-           "1+": 2, "2+": 2, "3+": 2, "4+": 2}
+# 목록에 있는 표기만 받는다. ±(경계)와 +(양성)는 다른 값이라 비슷한 글자를 추측하지 않는다.
+PROTEIN = {"음성": 0, "-": 0, "음성(-)": 0,
+           "±": 1, "+/-": 1, "미량": 1, "약양성": 1, "미량(±)": 1, "약양성(±)": 1,
+           "양성": 2, "+": 2, "++": 2, "+++": 2, "++++": 2,
+           "1+": 2, "2+": 2, "3+": 2, "4+": 2, "+1": 2, "+2": 2, "+3": 2, "+4": 2,
+           "양성(+)": 2, "양성(++)": 2, "양성(+++)": 2, "양성(++++)": 2,
+           "양성(1+)": 2, "양성(2+)": 2, "양성(3+)": 2, "양성(4+)": 2,
+           "양성(+1)": 2, "양성(+2)": 2, "양성(+3)": 2, "양성(+4)": 2}
+
+
+def normalize(text):
+    """㎎→mg, ＋→+ 처럼 글자 모양만 맞춘다. 숫자에는 쓰지 않는다 — 10² 이 102 가 된다."""
+    return "".join(unicodedata.normalize("NFKC", text).replace("−", "-").split())
 
 
 def extract(image, key):
@@ -36,10 +47,13 @@ def extract(image, key):
             continue
         seen.add(k)
         _, unit, low, high = FIELDS[k]
-        if row["unit"].strip().lower() != unit.lower():
+        got = normalize(row["unit"]).lower()
+        if k in ("ast", "alt") and got == "iu/l":  # 효소 활성도에서는 U/L 과 같은 단위다
+            got = "u/l"
+        if got != unit.lower():
             continue
         try:
-            value = PROTEIN.get(raw) if k == "upro" else float(raw)
+            value = PROTEIN.get(normalize(raw)) if k == "upro" else float(raw)
         except ValueError:
             continue
         if valid(value, low, high):

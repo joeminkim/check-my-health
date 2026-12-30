@@ -55,6 +55,20 @@ with TestClient(app) as client, patch.dict(os.environ, GEMINI_API_KEY=""):
     with patch.object(photo_extract, "urlopen", return_value=io.BytesIO(json.dumps(reply).encode())):
         r = client.post(path, headers=headers, content=b"\xff\xd8\xfftest\xff\xd9")
         assert r.json() == {"glu": 99, "upro": 1}
+    # 같은 뜻의 다른 표기만 받는다. 환산이 필요한 단위와 목록에 없는 표기는 비운다(None).
+    for code, value, unit, expected in [
+            ("glu", "98", "㎎/dL", 98), ("glu", "98", "㎎/㎗", 98), ("sbp", "120", "㎜Hg", 120),
+            ("ht", "175", "㎝", 175), ("wt", "78", "㎏", 78),
+            ("ast", "28", "IU/L", 28), ("alt", "35", "IU/ℓ", 35), ("glu", "98", "IU/L", None),
+            ("glu", "5.4", "mmol/L", None), ("glu", "10²", "mg/dL", None),
+            ("upro", "음성(-)", "", 0), ("upro", "음성 (−)", "", 0), ("upro", "약양성(±)", "", 1),
+            ("upro", "±", "", 1), ("upro", "+", "", 2), ("upro", "+1", "", 2), ("upro", "＋１", "", 2),
+            ("upro", "양성(+1)", "", 2), ("upro", "음성(+)", "", None), ("upro", "+-", "", None)]:
+        text = json.dumps([dict(code=code, value=value, unit=unit)])
+        reply = {"candidates": [{"content": {"parts": [{"text": text}]}}]}
+        with patch.object(photo_extract, "urlopen", return_value=io.BytesIO(json.dumps(reply).encode())):
+            got = client.post(path, headers=headers, content=b"\xff\xd8\xfftest\xff\xd9").json()
+        assert got == ({} if expected is None else {code: expected}), (code, value, unit, got)
     with patch.object(photo_extract, "urlopen", side_effect=TimeoutError):
         assert client.post(path, headers=headers, content=b"\xff\xd8\xfftest\xff\xd9").status_code == 502
 print("사진 API 검산 통과")
