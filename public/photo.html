@@ -4,15 +4,47 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>검진 결과지로 알아보기</title>
 <style>
-*{box-sizing:border-box}body{margin:0;background:#f4f7f7;color:#173339;font:16px/1.6 -apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo",sans-serif;word-break:keep-all}
-main{max-width:760px;margin:auto;padding:32px 18px 80px}a,small,strong{color:#126b61}a{text-decoration:none}h1,h2,h3,p{margin:0 0 12px}h1{font-size:clamp(26px,5vw,36px);letter-spacing:-.06em;line-height:1.3;margin-top:28px}h2{font-size:21px;letter-spacing:-.04em}p,small{font-size:15px;color:#52676a}
-section,article{background:white;border:1px solid #dfe9e7;border-radius:20px;padding:clamp(18px,4vw,30px);margin:18px 0}
-button,input,select{font:inherit;color:inherit;border:1px solid #c9d9d7;border-radius:11px;padding:12px;background:white;max-width:100%}
-button{cursor:pointer;font-weight:650;color:#10685e;padding:12px 18px}button:disabled{opacity:.55;cursor:default}.primary{background:#09685c;color:white;border:none;width:100%;padding:16px}
-.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px 14px}.grid label{font-size:15px;display:flex;flex-direction:column;justify-content:end;gap:5px}
-input:not([type=checkbox]),select{width:100%;min-width:0;font-size:16px;border-color:#7b918e}input[type=checkbox]{accent-color:#09685c;width:18px;height:18px;vertical-align:middle}
-.actions{display:flex;gap:10px;flex-wrap:wrap;margin:14px 0}.upload{background:#e4f4ef;border-color:#c2e4da}canvas{width:100%;height:auto;margin:16px 0}#status,#error{color:#9b401f;margin:12px 0}small{display:block;margin-top:10px}b{font-size:32px;color:#09685c}article p{margin:0}#results:focus{outline:none}button:focus-visible,input:focus,select:focus{outline:3px solid #09685c;outline-offset:2px}
-@media(max-width:500px){.questions{grid-template-columns:1fr}.grid label{font-size:14px}main{padding-top:20px}}
+/* 색·모서리·여백은 index.html 과 같은 값이다. 한쪽을 고치면 다른 쪽도 고친다.
+   입력칸 테두리(--edge)만 더 진하다 — 칸의 경계는 대비 3:1 을 넘어야 한다. */
+:root{
+  --ink:rgba(0,0,0,.88); --ink2:#5c5c5c; --line:rgba(0,0,0,.08); --fill:rgba(0,0,0,.05);
+  --edge:#858585; --accent:#2C5E5A; --accent2:#24504c; --bad:#B42318;
+}
+*{box-sizing:border-box}
+body{margin:0;background:#fff;color:var(--ink);word-break:keep-all;letter-spacing:-.1px;
+  font:16px/24px -apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Malgun Gothic","맑은 고딕","Noto Sans KR",sans-serif;
+  -webkit-text-size-adjust:100%}
+main{max-width:38rem;margin:auto;padding:14px 20px 64px}
+a{color:var(--accent);text-underline-offset:3px}
+h1,h2,h3,p{margin:0 0 12px}
+h1{font-size:20px;line-height:28px;letter-spacing:-.3px;margin-top:24px}
+h2{font-size:16px}
+h3{font-size:15px;margin-bottom:8px}
+p{color:var(--ink2);font-size:15px;line-height:22px}
+small{display:block;margin-top:20px;color:var(--ink2);font-size:14px;line-height:21px}
+section,article{border:1px solid var(--line);border-radius:20px;padding:20px;margin:20px 0}
+.upload{background:var(--fill);border-color:transparent}
+button,input,select{font:inherit;color:inherit;border:1px solid rgba(0,0,0,.12);border-radius:16px;
+  padding:12px 14px;background:#fff;max-width:100%}
+button{cursor:pointer;padding:12px 16px}
+button:disabled{opacity:.55;cursor:default}
+.primary{background:var(--accent);color:#fff;border:0;width:100%;height:52px;font-weight:600;margin-top:16px}
+.primary:hover{background:var(--accent2)}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px 12px}
+.grid label{font-size:15px;display:flex;flex-direction:column;justify-content:end;gap:4px}
+input:not([type=checkbox]),select{width:100%;min-width:0;font-size:16px;border-color:var(--edge)}
+input[type=checkbox]{accent-color:var(--accent);width:18px;height:18px;vertical-align:middle}
+.actions{display:flex;gap:8px;flex-wrap:wrap;margin:16px 0}
+canvas{width:100%;height:auto;margin:16px 0}
+#status,#error{margin:12px 0 0}
+#error,#status.bad{color:var(--bad)}
+#results{margin-top:40px;scroll-margin-top:20px}
+#results:focus{outline:none}
+article p{margin:0}
+/* 숫자에 색을 입히지 않는다 — 색 등급은 그 자체가 경계다 */
+b{display:block;margin-top:4px;font-size:32px;line-height:40px;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+button:focus-visible,input:focus,select:focus{outline:2px solid var(--accent);outline-offset:2px}
+@media(max-width:500px){.questions{grid-template-columns:1fr}.grid label{font-size:14px}}
 </style>
 <main>
 <a href="/">← 설문으로 알아보기</a>
@@ -50,6 +82,7 @@ const $=id=>document.getElementById(id), form=$('form'), field=k=>form.elements.
 const targets={hba1c:6.1,uric:'7.0',acr:30};
 const questions={pregnant:'검사 당시 임신 중이었나요?',fasted:'8시간 이상 공복이었나요?',diabetes:'당뇨 진단 또는 치료 이력이 있나요?',menstruating:'검사 당시 생리 중이었나요?'};
 let fields,enabled;
+function notify(text,bad=false){$('status').textContent=text;$('status').className=bad?'bad':''}
 function invalidate(){
   $('results').hidden=true;
   $('error').textContent='';
@@ -75,9 +108,9 @@ async function init(){
   form.hidden=false;
   $('sample').disabled=false;
   $('choose').disabled=!enabled;
-  $('status').textContent=enabled?'가상 검진표만 사용하세요. 새 사진을 읽으면 기존 입력은 초기화됩니다.':'사진 인식이 꺼져 있어요. 직접 입력하거나 가상 예시로 체험해 보세요.';
+  notify(enabled?'가상 검진표만 사용하세요. 새 사진을 읽으면 기존 입력은 초기화됩니다.':'사진 인식이 꺼져 있어요. 직접 입력하거나 가상 예시로 체험해 보세요.');
 }
-init().catch(()=>{$('status').textContent='서버에 연결할 수 없어요. 새로고침해 주세요.'});
+init().catch(()=>{notify('서버에 연결할 수 없어요. 새로고침해 주세요.',true)});
 function fill(values){
   form.reset();invalidate();
   for(const [k,v] of Object.entries(values))field(k).value=v;
@@ -85,13 +118,13 @@ function fill(values){
 $('sample').onclick=()=>{
   clearPhoto();
   fill({age:35,male:1,fasted:1,diabetes:0,pregnant:0,menstruating:0,glu:102,ast:28,alt:35,hb:15.2,crea:0.98,upro:0,sbp:125,dbp:82,ht:175,wt:78,wc:86});
-  $('status').textContent='가상 예시를 채웠어요. 직접 입력하려면 먼저 예시를 지워 주세요.';
+  notify('가상 예시를 채웠어요. 직접 입력하려면 먼저 예시를 지워 주세요.');
   $('manual').textContent='지우고 직접 입력';
   form.scrollIntoView();
 };
 $('manual').onclick=()=>{
   if($('manual').textContent!=='직접 입력'){
-    fill({});$('manual').textContent='직접 입력';$('status').textContent='';
+    fill({});$('manual').textContent='직접 입력';notify('');
   }
   field('age')?.focus();
 };
@@ -100,7 +133,7 @@ function clearPhoto(){
   canvas.width=0;$('file').value='';$('preview').hidden=true;
   $('consent').checked=false;$('read').disabled=true;
 }
-$('remove').onclick=()=>{clearPhoto();$('status').textContent='사진을 지웠어요.'};
+$('remove').onclick=()=>{clearPhoto();notify('사진을 지웠어요.')};
 $('choose').onclick=()=>$('file').click();
 $('file').onchange=async()=>{
   const file=$('file').files[0];if(!file)return;
@@ -112,21 +145,21 @@ $('file').onchange=async()=>{
     const scale=Math.min(1,2200/Math.max(img.width,img.height));
     canvas.width=img.width*scale;canvas.height=img.height*scale;
     canvas.getContext('2d').drawImage(img,0,0,canvas.width,canvas.height);img.close();
-    $('preview').hidden=false;$('status').textContent='아직 전송하지 않았어요. 사진을 확인해 주세요.';
-  }catch{$('status').textContent='15 MB 이하 JPG 또는 PNG 파일을 선택해 주세요.'}
+    $('preview').hidden=false;notify('아직 전송하지 않았어요. 사진을 확인해 주세요.');
+  }catch{notify('15 MB 이하 JPG 또는 PNG 파일을 선택해 주세요.',true)}
 };
 $('consent').onchange=()=>{$('read').disabled=!$('consent').checked};
 $('read').onclick=async()=>{
   if(!$('consent').checked)return;
-  $('status').textContent='사진에서 수치를 읽고 있어요…';
+  notify('사진에서 수치를 읽고 있어요…');
   const controls=document.querySelectorAll('button:enabled,input:enabled,select:enabled');
   controls.forEach(el=>el.disabled=true);
   try{
     const body=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',.88));
     const values=await request('extract',{method:'POST',headers:{'X-Photo-Consent':'yes'},body});
     fill(values);$('manual').textContent='직접 입력';
-    $('status').textContent='사진과 수치·단위를 대조해 주세요. 읽지 못한 값과 본인 정보는 직접 입력하세요.';
-  }catch(e){$('status').textContent=e.message}
+    notify('사진과 수치·단위를 대조해 주세요. 읽지 못한 값과 본인 정보는 직접 입력하세요.');
+  }catch(e){notify(e.message,true)}
   finally{controls.forEach(el=>el.disabled=false);$('consent').checked=false;$('read').disabled=true}
 };
 form.onsubmit=async e=>{
