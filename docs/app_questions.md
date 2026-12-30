@@ -19,7 +19,7 @@
 |---|---|
 | `ch4:62` | `docs/knhanes_guide_ch4_변수설명서_원문.md` 62행 |
 | `build()` | `prep/features.py`의 함수 |
-| `D-047` | `docs/decisions.md`의 결정 번호 |
+| `D-047` | 결정 번호 (결정 로그는 git 밖) |
 
 ---
 
