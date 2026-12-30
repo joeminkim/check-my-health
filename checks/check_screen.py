@@ -173,7 +173,7 @@ chk("사람 수를 소수점으로 세지 않는다", "Math.round(c.probability 
 # 글자는 화면이 가지고 서버는 코드만 보낸다(계약 4절). 그래서 **등록된 카드마다
 # 화면에 글이 있는지**는 여기서만 확인할 수 있다. 없으면 제목과 숫자만 뜬다.
 카드글 = HTML.split("const 카드글 = {")[1].split("\n};")[0]
-for c in AI.카드:
+for c in AI.CARDS:
     chk(f"{c['id']} 카드의 글이 화면에 있다", re.search(rf"^  {c['id']}:", 카드글, re.M))
     chk(f"  {c['id']} 라벨이 등록표와 같다", f'"{c["라벨"]}"' in HTML or c["라벨"] in HTML,
         "서버가 보낸 label 을 쓰므로 글자가 화면에 또 있을 필요는 없다")
@@ -200,7 +200,7 @@ chk("안내 코드가 서버와 같다", 안내화면 == 안내서버, f"화면 
 
 # 70세 이상 여성 요산 카드의 자리를 채웠다 (㉥ ①, 2026-12-20). 서버는 **코드**만
 # 보내고 글자는 화면의 `숨김글` 이 가진다 — 계약 4절.
-숨김서버 = {AI._hide_uric({"sex": AI.SEX["여"], "age": AI.URIC_숨김_나이})}
+숨김서버 = {AI._hide_uric({"sex": AI.SEX["여"], "age": AI.URIC_HIDE_AGE})}
 숨김화면 = set(re.findall(r"^  (\w+):", HTML.split("const 숨김글 = {")[1]
                         .split("\n};")[0], re.M))
 chk("숨김 코드가 서버와 같다", 숨김화면 == 숨김서버, f"화면 {숨김화면} · 서버 {숨김서버}")
@@ -218,7 +218,7 @@ chk("그 문장이 방향을 밝힌다", "실제보다 낮게" in HTML,
 물음화면 = re.findall(r'^\s*\["([^"]+)",\s*"', HTML.split("const QA = [")[1].split("\n];")[0],
                      re.M)
 sys.path.insert(0, str(ROOT))
-from api.index import 물음 as 물음서버                        # noqa: E402
+from api.index import RESULT_QUESTIONS as 물음서버                        # noqa: E402
 
 chk("눌러서 묻는 것이 셋이다", len(물음화면) == 3, f"{물음화면}")
 chk("화면의 물음 값이 서버 허용 목록과 같다", 물음화면 == list(물음서버),
@@ -254,7 +254,7 @@ if 그림파일.exists():
 
 # 카드 이름이 **등록표와 같아야 한다** — 다르면 열었을 때 딴 것이 뜬다.
 alt = og.get("og:image:alt", "")
-빠진것 = [c["라벨"] for c in AI.카드 if c["라벨"] not in alt]
+빠진것 = [c["라벨"] for c in AI.CARDS if c["라벨"] not in alt]
 chk("미리보기 설명에 카드 셋이 다 있다", not 빠진것,
     f"(빠짐 {빠진것})" if 빠진것 else f"({alt})")
 

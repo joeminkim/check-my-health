@@ -29,47 +29,47 @@ import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-파일자리 = ROOT / "data" / "log"
-보낼시간 = 2.0                                  # 초. 저장이 느려도 응답을 붙잡지 않는다
+LOG_DIR = ROOT / "data" / "log"
+SEND_TIMEOUT = 2.0                                  # 초. 저장이 느려도 응답을 붙잡지 않는다
 
 
-def _push_upstash(열쇠: str, 줄: str) -> bool:
+def _push_upstash(key: str, line: str) -> bool:
     url = os.environ.get("KV_REST_API_URL") or os.environ.get("UPSTASH_REDIS_REST_URL")
     tok = os.environ.get("KV_REST_API_TOKEN") or os.environ.get("UPSTASH_REDIS_REST_TOKEN")
     if not (url and tok):
         return False
-    요청 = urllib.request.Request(
+    request = urllib.request.Request(
         url.rstrip("/"),
-        data=json.dumps(["LPUSH", 열쇠, 줄]).encode(),
+        data=json.dumps(["LPUSH", key, line]).encode(),
         headers={"Authorization": f"Bearer {tok}", "Content-Type": "application/json"},
         method="POST")
     try:
-        with urllib.request.urlopen(요청, timeout=보낼시간) as r:
+        with urllib.request.urlopen(request, timeout=SEND_TIMEOUT) as r:
             return r.status == 200
     except (urllib.error.URLError, OSError, TimeoutError):
         return False                            # 저장 실패가 예측을 막지 않는다
 
 
-def _append_file(열쇠: str, 줄: str) -> bool:
+def _append_file(key: str, line: str) -> bool:
     try:
-        파일자리.mkdir(parents=True, exist_ok=True)
-        with (파일자리 / f"{열쇠}.jsonl").open("a", encoding="utf-8") as f:
-            f.write(줄 + "\n")
+        LOG_DIR.mkdir(parents=True, exist_ok=True)
+        with (LOG_DIR / f"{key}.jsonl").open("a", encoding="utf-8") as f:
+            f.write(line + "\n")
         return True
     except OSError:
         return False                            # Vercel 은 읽기전용이라 여기로 온다
 
 
-def save_record(종류: str, 내용: dict) -> str:
+def save_record(kind: str, content: dict) -> str:
     """한 줄 남긴다. 돌려주는 값은 **어디에 남겼는지** — upstash · file · log.
 
     실패해도 예외를 내지 않는다. 저장이 안 되는 것보다 예측이 멈추는 것이 나쁘다.
     """
-    줄 = json.dumps({"때": time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime()),
-                     "종류": 종류, **내용}, ensure_ascii=False, separators=(",", ":"))
-    if _push_upstash(종류, 줄):
+    line = json.dumps({"때": time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime()),
+                     "종류": kind, **content}, ensure_ascii=False, separators=(",", ":"))
+    if _push_upstash(kind, line):
         return "upstash"
-    if _append_file(종류, 줄):
+    if _append_file(kind, line):
         return "file"
     # 마지막 수단. **내용은 버리고 실패한 사실만 찍는다.**
     #
@@ -77,11 +77,11 @@ def save_record(종류: str, 내용: dict) -> str:
     # 실패하면 **바로 여기로 온다** — 답·IP·좌표가 실행 로그에 그대로 남는다.
     # 그 로그는 내보내기에도 안 잡히니 쓸 수도 없다. 쓸 수 없는 곳에 민감한
     # 내용만 퍼뜨리는 셈이다. 그 한 건을 잃는 쪽이 낫다.
-    print(f"[기록실패:{종류}] sid={내용.get('sid')} — 저장 못 함, 내용 버림", flush=True)
+    print(f"[기록실패:{kind}] sid={content.get('sid')} — 저장 못 함, 내용 버림", flush=True)
     return "log"
 
 
-def read_records(종류: str, 몇개: int = 50) -> list[dict]:
+def read_records(kind: str, limit: int = 50) -> list[dict]:
     """최근 것부터 꺼낸다. Upstash 가 있으면 거기서, 없으면 파일에서.
 
     `몇개=-1` 이면 전부. 내보낼 때 쓴다.
@@ -89,18 +89,18 @@ def read_records(종류: str, 몇개: int = 50) -> list[dict]:
     url = os.environ.get("KV_REST_API_URL") or os.environ.get("UPSTASH_REDIS_REST_URL")
     tok = os.environ.get("KV_REST_API_TOKEN") or os.environ.get("UPSTASH_REDIS_REST_TOKEN")
     if url and tok:
-        요청 = urllib.request.Request(
+        request = urllib.request.Request(
             url.rstrip("/"),
-            data=json.dumps(["LRANGE", 종류, 0, -1 if 몇개 < 0 else 몇개 - 1]).encode(),
+            data=json.dumps(["LRANGE", kind, 0, -1 if limit < 0 else limit - 1]).encode(),
             headers={"Authorization": f"Bearer {tok}", "Content-Type": "application/json"},
             method="POST")
-        with urllib.request.urlopen(요청, timeout=보낼시간) as r:
+        with urllib.request.urlopen(request, timeout=SEND_TIMEOUT) as r:
             return [json.loads(x) for x in json.load(r)["result"]]
-    p = 파일자리 / f"{종류}.jsonl"
+    p = LOG_DIR / f"{kind}.jsonl"
     if not p.exists():
         return []
-    줄들 = p.read_text(encoding="utf-8").splitlines()
-    return [json.loads(x) for x in reversed(줄들 if 몇개 < 0 else 줄들[-몇개:])]
+    lines = p.read_text(encoding="utf-8").splitlines()
+    return [json.loads(x) for x in reversed(lines if limit < 0 else lines[-limit:])]
 
 
 def flatten_record(d: dict) -> dict:
@@ -113,47 +113,47 @@ def flatten_record(d: dict) -> dict:
     카드 안의 `입력` 11칸은 더 펼치지 않고 글자로 둔다. 세 카드의 입력은 쓰는 칸만
     다르고 값은 같아서, 카드마다 펼치면 같은 값이 열 수십 개로 늘어난다.
     """
-    밖 = {}
+    flat = {}
     for k, v in d.items():
         if isinstance(v, dict):
-            밖.update({f"{k}.{k2}": v2 for k2, v2 in v.items()})
+            flat.update({f"{k}.{k2}": v2 for k2, v2 in v.items()})
         elif isinstance(v, list) and v and all(isinstance(x, dict) for x in v):
             for c in v:
-                이름 = c.get("card_id") or c.get("id") or "?"
-                밖.update({
-                    f"{k}.{이름}.{k2}":
+                card_name = c.get("card_id") or c.get("id") or "?"
+                flat.update({
+                    f"{k}.{card_name}.{k2}":
                         (json.dumps(v2, ensure_ascii=False) if isinstance(v2, dict) else v2)
                     for k2, v2 in c.items()})
         else:
-            밖[k] = v
-    return 밖
+            flat[k] = v
+    return flat
 
 
-def export_records(종류: str, 꼴: str = "jsonl") -> str:
+def export_records(kind: str, fmt: str = "jsonl") -> str:
     """전부 뽑아 글자로 돌려준다. `jsonl` 은 원본 그대로, `csv` 는 한 겹 펼쳐서.
 
     **저장소가 무엇이든 같은 명령으로 뽑는다** — Upstash 든 파일이든 `read_records()` 가
     가린다. 그래서 다른 저장소로 옮기더라도 뽑는 방법은 바뀌지 않는다.
     """
-    줄들 = read_records(종류, -1)
-    if 꼴 == "jsonl":
-        return "\n".join(json.dumps(d, ensure_ascii=False) for d in 줄들)
-    if 꼴 == "csv":
+    records = read_records(kind, -1)
+    if fmt == "jsonl":
+        return "\n".join(json.dumps(d, ensure_ascii=False) for d in records)
+    if fmt == "csv":
         import csv
         import io
-        납작 = [flatten_record(d) for d in 줄들]
+        flat_records = [flatten_record(d) for d in records]
         # 읽는 사람 순서로 둔다. 가나다순으로 두면 "값,때,종류…" 가 되어
         # 첫 칸이 무엇인지 매번 확인해야 한다.
-        먼저 = ["때", "종류", "sid", "결과", "확률", "이유", "모델", "모델날짜"]
-        있는칸 = {k for d in 납작 for k in d}
-        칸 = [k for k in 먼저 if k in 있는칸] + sorted(
-            있는칸 - set(먼저), key=lambda k: (k.count("."), k))
-        밖 = io.StringIO()
-        w = csv.DictWriter(밖, fieldnames=칸, extrasaction="ignore")
+        first_columns = ["때", "종류", "sid", "결과", "확률", "이유", "모델", "모델날짜"]
+        present = {k for d in flat_records for k in d}
+        columns = [k for k in first_columns if k in present] + sorted(
+            present - set(first_columns), key=lambda k: (k.count("."), k))
+        out = io.StringIO()
+        w = csv.DictWriter(out, fieldnames=columns, extrasaction="ignore")
         w.writeheader()
-        w.writerows(납작)
-        return 밖.getvalue().rstrip("\n")
-    raise ValueError(f"모르는 꼴: {꼴} — jsonl 이나 csv")
+        w.writerows(flat_records)
+        return out.getvalue().rstrip("\n")
+    raise ValueError(f"모르는 꼴: {fmt} — jsonl 이나 csv")
 
 
 if __name__ == "__main__":
@@ -165,9 +165,9 @@ if __name__ == "__main__":
 
     # **파일 길로 돌린다.** 환경변수가 있으면 자체검산이 Upstash 에 쓰레기를 쌓고
     # 그걸 지우지 않는다 — LPUSH/LRANGE 만 쓰기로 했으니 지울 수단도 없다.
-    for 칸 in ("KV_REST_API_URL", "KV_REST_API_TOKEN",
+    for env_name in ("KV_REST_API_URL", "KV_REST_API_TOKEN",
                "UPSTASH_REDIS_REST_URL", "UPSTASH_REDIS_REST_TOKEN"):
-        os.environ.pop(칸, None)
+        os.environ.pop(env_name, None)
 
     ok = bad = 0
 
@@ -176,40 +176,40 @@ if __name__ == "__main__":
         ok, bad = (ok + 1, bad) if cond else (ok, bad + 1)
         print(f"  {'✅' if cond else '❌'} {label} {note}")
 
-    종류 = "_자체검산"
-    (파일자리 / f"{종류}.jsonl").unlink(missing_ok=True)
+    kind = "_자체검산"
+    (LOG_DIR / f"{kind}.jsonl").unlink(missing_ok=True)
 
-    어디 = save_record(종류, {"값": 1, "글": "한글도 그대로"})
-    chk(f"남겼다 ({어디})", 어디 in ("upstash", "file", "log"))
+    saved_to = save_record(kind, {"값": 1, "글": "한글도 그대로"})
+    chk(f"남겼다 ({saved_to})", saved_to in ("upstash", "file", "log"))
 
-    save_record(종류, {"값": 2})
-    되읽기 = read_records(종류, 10)
-    chk("두 줄이 들어갔다", len(되읽기) == 2, f"{len(되읽기)}줄")
-    chk("최근 것이 먼저 나온다", 되읽기 and 되읽기[0].get("값") == 2)
-    chk("한글이 깨지지 않는다", any(d.get("글") == "한글도 그대로" for d in 되읽기))
-    chk("때가 붙는다", 되읽기 and "때" in 되읽기[0])
+    save_record(kind, {"값": 2})
+    reread = read_records(kind, 10)
+    chk("두 줄이 들어갔다", len(reread) == 2, f"{len(reread)}줄")
+    chk("최근 것이 먼저 나온다", reread and reread[0].get("값") == 2)
+    chk("한글이 깨지지 않는다", any(d.get("글") == "한글도 그대로" for d in reread))
+    chk("때가 붙는다", reread and "때" in reread[0])
 
     # 저장이 안 되는 상황에서도 예외를 내지 않아야 한다
-    원래, globals()["_append_file"] = _append_file, lambda *a: False
-    원래업, globals()["_push_upstash"] = _push_upstash, lambda *a: False
-    chk("둘 다 막혀도 터지지 않는다", save_record(종류, {"값": 3}) == "log")
+    original_append, globals()["_append_file"] = _append_file, lambda *a: False
+    original_push, globals()["_push_upstash"] = _push_upstash, lambda *a: False
+    chk("둘 다 막혀도 터지지 않는다", save_record(kind, {"값": 3}) == "log")
 
     # **마지막 수단이 내용을 흘리지 않나.** Vercel 에서는 파일이 막히므로 실제
     # 운영에서 여기로 온다. 찍은 줄에 답·IP 가 들어가면 실행 로그로 퍼진다.
     import io, contextlib
-    통 = io.StringIO()
-    with contextlib.redirect_stdout(통):
-        save_record(종류, {"sid": "s9", "답": {"age": 52, "weight_kg": 74.5},
+    captured = io.StringIO()
+    with contextlib.redirect_stdout(captured):
+        save_record(kind, {"sid": "s9", "답": {"age": 52, "weight_kg": 74.5},
                   "접속": {"ip": "203.0.113.9", "city": "Seoul", "latitude": "37.56"}})
-    찍힌것 = 통.getvalue()
-    샌것 = [v for v in ("52", "74.5", "203.0.113.9", "Seoul", "37.56", "age") if v in 찍힌것]
-    chk("마지막 수단이 답·IP·위치를 안 찍는다", not 샌것, f"(샜다: {샌것})" if 샌것 else "")
-    chk("실패한 사실과 sid 는 찍는다", "기록실패" in 찍힌것 and "s9" in 찍힌것)
+    printed = captured.getvalue()
+    leaked = [v for v in ("52", "74.5", "203.0.113.9", "Seoul", "37.56", "age") if v in printed]
+    chk("마지막 수단이 답·IP·위치를 안 찍는다", not leaked, f"(샜다: {leaked})" if leaked else "")
+    chk("실패한 사실과 sid 는 찍는다", "기록실패" in printed and "s9" in printed)
 
-    globals()["_append_file"], globals()["_push_upstash"] = 원래, 원래업
+    globals()["_append_file"], globals()["_push_upstash"] = original_append, original_push
 
-    save_record(종류, {"값": 4, "답": {"age": 52, "sex": "남"}, "입력": {"bmi": 26.37}})
-    j, c = export_records(종류, "jsonl"), export_records(종류, "csv")
+    save_record(kind, {"값": 4, "답": {"age": 52, "sex": "남"}, "입력": {"bmi": 26.37}})
+    j, c = export_records(kind, "jsonl"), export_records(kind, "csv")
     chk("jsonl 로 전부 뽑힌다", len(j.splitlines()) == 3, f"{len(j.splitlines())}줄")
     chk("csv 에 머리줄이 붙는다", c.splitlines()[0].startswith("때,"))
     chk("csv 가 속칸을 펼친다", "답.age" in c and "입력.bmi" in c)
@@ -218,12 +218,12 @@ if __name__ == "__main__":
     # schema 2 — `카드` 는 목록이다. 안 펼치면 표에 파이썬 목록이 통째로 들어가
     # 아무것도 못 센다. **숨긴 카드의 잰 값이 표까지 가는지**가 핵심이다 —
     # 응답에서는 비웠어도 기록에는 남겼으니, 뽑을 때도 남아야 한다.
-    save_record(종류, {"값": 5, "결과": "확률", "카드": [
+    save_record(kind, {"값": 5, "결과": "확률", "카드": [
         {"card_id": "lipid", "status": "ok", "probability": 0.385454,
          "확률": 0.385454, "입력": {"age": 75.0, "bmi": 24.8}},
         {"card_id": "uric", "status": "ok", "probability": None,
          "hidden_reason_code": "uric_low_70f", "확률": 0.020357}]})
-    c2 = export_records(종류, "csv")
+    c2 = export_records(kind, "csv")
     chk("csv 가 카드 목록을 카드별로 가른다",
         "카드.lipid.확률" in c2 and "카드.uric.확률" in c2)
     chk("숨긴 카드의 잰 값이 표에 남는다", "0.020357" in c2)
@@ -231,11 +231,11 @@ if __name__ == "__main__":
     chk("한 요청이 표에서 한 줄이다", len(c2.splitlines()) == 5, f"{len(c2.splitlines())}줄")
 
     try:
-        export_records(종류, "xml")
+        export_records(kind, "xml")
         chk("모르는 꼴을 막는다", False, "안 막았다")
     except ValueError:
         chk("모르는 꼴을 막는다", True)
 
-    (파일자리 / f"{종류}.jsonl").unlink(missing_ok=True)
+    (LOG_DIR / f"{kind}.jsonl").unlink(missing_ok=True)
     print(f"\n{ok}/{ok + bad} 통과")
     sys.exit(1 if bad else 0)

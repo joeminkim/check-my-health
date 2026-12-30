@@ -201,10 +201,10 @@ def to_model(a: dict) -> pd.DataFrame:
     return _input_row(a, _checked_bmi(a))
 
 
-def _checked_bmi(a: dict, 권고문: str | None = None) -> float:
+def _checked_bmi(a: dict, advice: str | None = None) -> float:
     """키·몸무게를 검사하고 체질량지수를 낸다. 표시 범위 밖이면 `NotEligibleError`.
 
-    `권고문` 은 범위를 **넘었을 때** 덧붙일 안내다. 기본값은 당뇨 경로가 쓰던
+    `advice` 는 범위를 **넘었을 때** 덧붙일 안내다. 기본값은 당뇨 경로가 쓰던
     문장 그대로이고, 카드가 여럿인 경로는 당뇨 지침을 가리키면 안 되므로
     자기 문장을 넣는다.
     """
@@ -232,7 +232,7 @@ def _checked_bmi(a: dict, 권고문: str | None = None) -> float:
             f"둥글린 값이어서, 그 밖에서는 모델이 본 적 없는 값을 밀어 넣는 셈이 "
             f"되어 확률을 믿을 수 없습니다. "
             f"{lo:.1f}~{hi:.1f} 은 **우리가 정한 표시 범위이고 임상 기준이 아닙니다.** "
-            + ((권고문 or
+            + ((advice or
                 "검사가 필요한지는 임상 기준을 따릅니다 — 2025 대한당뇨병학회 "
                 "진료지침은 위험인자가 있는 19세 이상 성인, 또는 35세 이상 모든 "
                 "성인에게 혈당 검사를 권고합니다. 의료진과 상의하세요.")
@@ -291,7 +291,7 @@ def _input_row(a: dict, bmi: float) -> pd.DataFrame:
 # 계약은 `docs/api_contract_cards.md`. 여기서 규칙을 새로 짓지 않는다.
 # 옛 경로(`to_model`)는 손대지 않았다 — v2 는 별도 주소를 쓴다 (계약 4절).
 
-LIPID_입력 = [c for c in ELEVEN if c not in ("dyslip_dx", "dyslip_med")]
+LIPID_INPUTS = [c for c in ELEVEN if c not in ("dyslip_dx", "dyslip_med")]
 
 # 70세 이상 여성에게는 요산 확률을 보여주지 않는다 — 계약 12절 ㉥.
 # 낮게 보는 칸은 **70+ 하나뿐**이다 (실제/예측 2.05). 50-69 는 0.88·0.90 으로 거의
@@ -299,9 +299,9 @@ LIPID_입력 = [c for c in ELEVEN if c not in ("dyslip_dx", "dyslip_med")]
 # 거의 안 움직이는데 실제는 1.20% → 3.55% 로 뛴다 — 현실의 턱을 모델이 못 넘는다.
 # **턱의 위치는 모른다.** 열 살 단위로 쟀으니 68 일 수도 72 일 수도 있다.
 # 몸의 경계도 검사 권고 기준도 아니다. 재학습 때 다시 재면 달라질 수 있다.
-URIC_숨김_나이 = 70
+URIC_HIDE_AGE = 70
 
-BMI_권고문 = ("검사가 필요한지는 임상 기준을 따릅니다. 의료진과 상의하세요.")
+BMI_ADVICE = ("검사가 필요한지는 임상 기준을 따릅니다. 의료진과 상의하세요.")
 
 
 def _gate_dm(v: dict) -> str | None:
@@ -335,7 +335,7 @@ def _hide_uric(v: dict) -> str | None:
     **코드만 보낸다. 글자는 화면이 가진다** (계약 4절). 전에는 여기서 문장을
     돌려줬는데, 그러면 같은 말이 서버·화면·대본 세 군데에 생긴다.
     """
-    if v["sex"] == SEX["여"] and v["age"] >= URIC_숨김_나이:
+    if v["sex"] == SEX["여"] and v["age"] >= URIC_HIDE_AGE:
         return "uric_low_70f"
     return None
 
@@ -351,11 +351,11 @@ def _notice_lipid(v: dict) -> str | None:
     return None
 
 
-카드 = (
+CARDS = (
     {"id": "dm",    "라벨": "혈당",      "게이트": _gate_dm,
      "입력": ELEVEN,     "onnx": "dm_risk_v1",    "숨김": None,       "안내": None},
     {"id": "lipid", "라벨": "혈중 지질", "게이트": _gate_lipid,
-     "입력": LIPID_입력, "onnx": "lipid_risk_v1", "숨김": None,       "안내": _notice_lipid},
+     "입력": LIPID_INPUTS, "onnx": "lipid_risk_v1", "숨김": None,       "안내": _notice_lipid},
     {"id": "uric",  "라벨": "요산",      "게이트": None,
      "입력": ELEVEN,     "onnx": "uric_risk_v1",  "숨김": _hide_uric, "안내": None},
 )
@@ -423,46 +423,46 @@ def evaluate_cards(a: dict) -> dict:
     """
     v = _read_answers(a)
 
-    막힘 = _check_common(v, a)
-    if 막힘:
-        return {"상태": "ineligible", "사유": 막힘,
+    block_reason = _check_common(v, a)
+    if block_reason:
+        return {"상태": "ineligible", "사유": block_reason,
                 "카드": [{"id": c["id"], "라벨": c["라벨"], "상태": "ineligible",
-                         "사유": 막힘, "입력": None, "숨김": None} for c in 카드]}
+                         "사유": block_reason, "입력": None, "숨김": None} for c in CARDS]}
 
-    사유들 = {c["id"]: (c["게이트"](v) if c["게이트"] else None) for c in 카드}
-    if all(사유들[c["id"]] for c in 카드):
+    reasons = {c["id"]: (c["게이트"](v) if c["게이트"] else None) for c in CARDS}
+    if all(reasons[c["id"]] for c in CARDS):
         # 셋 다 대상 밖이면 변환하지 않는다 — 쓸 데 없는 체질량지수 검사로
         # 다른 사유를 덮어쓰지 않게.
         return {"상태": "ineligible", "사유": None,
                 "카드": [{"id": c["id"], "라벨": c["라벨"], "상태": "ineligible",
-                         "사유": 사유들[c["id"]], "입력": None, "숨김": None}
-                        for c in 카드]}
+                         "사유": reasons[c["id"]], "입력": None, "숨김": None}
+                        for c in CARDS]}
 
     try:
-        행 = _input_row(a, _checked_bmi(a, 권고문=BMI_권고문))
+        row = _input_row(a, _checked_bmi(a, advice=BMI_ADVICE))
     except NotEligibleError as e:                       # 체질량지수 — 공통 조건이다
         return {"상태": "ineligible", "사유": str(e),
                 "카드": [{"id": c["id"], "라벨": c["라벨"], "상태": "ineligible",
-                         "사유": str(e), "입력": None, "숨김": None} for c in 카드]}
+                         "사유": str(e), "입력": None, "숨김": None} for c in CARDS]}
 
     out = []
-    for c in 카드:
-        사유 = 사유들[c["id"]]
-        if 사유:
+    for c in CARDS:
+        reason = reasons[c["id"]]
+        if reason:
             out.append({"id": c["id"], "라벨": c["라벨"], "상태": "ineligible",
-                        "사유": 사유, "입력": None, "숨김": None})
+                        "사유": reason, "입력": None, "숨김": None})
             continue
-        몫 = 행[c["입력"]]
-        빈칸 = [k for k in c["입력"] if 몫[k].isna().iloc[0] and k != "dm_family"]
-        if 빈칸:                                   # 3단계. 지금은 발동하지 않는다
+        card_input = row[c["입력"]]
+        missing = [k for k in c["입력"] if card_input[k].isna().iloc[0] and k != "dm_family"]
+        if missing:                                   # 3단계. 지금은 발동하지 않는다
             out.append({"id": c["id"], "라벨": c["라벨"], "상태": "uncomputable",
-                        "사유": f"이 답으로는 계산할 수 없어요 (빈 칸: {빈칸})",
+                        "사유": f"이 답으로는 계산할 수 없어요 (빈 칸: {missing})",
                         "입력": None, "숨김": None})
             continue
         # 안내는 **통과한 카드에만** 붙인다. 막힌 지질 카드에 "해마다 지질검사를
         # 받으세요" 를 붙이면 보여주지 않기로 한 것을 권하는 말이 된다.
         out.append({"id": c["id"], "라벨": c["라벨"], "상태": "ok", "사유": None,
-                    "입력": 몫, "숨김": c["숨김"](v) if c["숨김"] else None,
+                    "입력": card_input, "숨김": c["숨김"](v) if c["숨김"] else None,
                     "안내": c["안내"](v) if c["안내"] else None})
 
     return {"상태": "ok", "사유": None, "카드": out}
@@ -472,12 +472,12 @@ if __name__ == "__main__":
     import model as M
 
     pipe, _ = M.load()
-    보통 = dict(age=52, sex="남", height_cm=172.0, weight_kg=78.0,
+    base_man = dict(age=52, sex="남", height_cm=172.0, weight_kg=78.0,
                 dm_dx="없다",                       # 적용 대상 판정용 — 모델 입력 아님
                 dm_family="없다", smoked_ever="있다", smoking_now="매일",
                 htn_dx="있다", htn_med="복용", dyslip_dx="없다", dyslip_med=None,
                 drink_freq="주2-3회", binge_freq="월1회")
-    여자 = {**보통, "sex": "여", "pregnant": "아니오"}
+    base_woman = {**base_man, "sex": "여", "pregnant": "아니오"}
     ok = bad = 0
 
     def chk(label, cond, note=""):
@@ -486,29 +486,29 @@ if __name__ == "__main__":
         else:    bad += 1
         print(f"  {'✅' if cond else '❌'} {label} {note}")
 
-    x = to_model(보통)
+    x = to_model(base_man)
     chk("11칸이 나온다", list(x.columns) == ELEVEN and len(x) == 1)
     chk("확률이 나온다", 0 < float(M.predict(pipe, x)[0]) < 1, f"{float(M.predict(pipe, x)[0]):.4f}")
 
     print("\n[나이 상한]")
     for age, want in [(79, 79.0), (80, 80.0), (83, 80.0), (120, 80.0)]:
-        got = float(to_model({**보통, "age": age}).age.iloc[0])
+        got = float(to_model({**base_man, "age": age}).age.iloc[0])
         chk(f"{age}세 → {want:g}", got == want, f"(실제 {got:g})")
     for age, kind in [(18, NotEligibleError), (0, InputError), (-5, InputError)]:
         try:
-            to_model({**보통, "age": age}); chk(f"{age}세는 막는다", False)
+            to_model({**base_man, "age": age}); chk(f"{age}세는 막는다", False)
         except RejectionError as e:
             chk(f"{age}세는 막는다", isinstance(e, kind), f"({type(e).__name__})")
 
     print("\n[적용 대상 게이트 — cohort_mask() 의 사람 조건 셋]")
-    막아야 = [
-        ("당뇨 진단 있음",   {**보통, "dm_dx": "있다"}),
-        ("당뇨 진단 불명",   {**보통, "dm_dx": "모른다"}),
-        ("임신 중",         {**여자, "pregnant": "예"}),
-        ("임신 여부 불명",   {**여자, "pregnant": "모른다"}),
-        ("19세 미만",       {**보통, "age": 18}),
+    should_block = [
+        ("당뇨 진단 있음",   {**base_man, "dm_dx": "있다"}),
+        ("당뇨 진단 불명",   {**base_man, "dm_dx": "모른다"}),
+        ("임신 중",         {**base_woman, "pregnant": "예"}),
+        ("임신 여부 불명",   {**base_woman, "pregnant": "모른다"}),
+        ("19세 미만",       {**base_man, "age": 18}),
     ]
-    for why, a in 막아야:
+    for why, a in should_block:
         try:
             to_model(a); chk(f"{why} 를 막는다", False)
         except NotEligibleError:
@@ -516,18 +516,18 @@ if __name__ == "__main__":
         except InputError:
             chk(f"{why} 를 막는다", False, "(입력오류로 잡혔다 — 되묻는 화면이 나온다)")
 
-    받아야 = [("여성·임신 아님", 여자),
-              ("남성 — 임신을 묻지 않는다", {k: v for k, v in 보통.items()})]
-    for why, a in 받아야:
+    should_accept = [("여성·임신 아님", base_woman),
+              ("남성 — 임신을 묻지 않는다", {k: v for k, v in base_man.items()})]
+    for why, a in should_accept:
         try:
             x = to_model(a)
             chk(f"{why} 은 통과", list(x.columns) == ELEVEN)
         except RejectionError as e:
             chk(f"{why} 은 통과", False, f"({type(e).__name__}: {e})")
 
-    chk("남성에게 pregnant 가 없어도 된다", "pregnant" not in 보통)
+    chk("남성에게 pregnant 가 없어도 된다", "pregnant" not in base_man)
     for field, val in [("dm_dx", "있을수도"), ("pregnant", "글쎄")]:
-        a = {**여자, field: val}
+        a = {**base_woman, field: val}
         try:
             to_model(a); chk(f"{field}='{val}' 은 입력오류", False)
         except NotEligibleError:
@@ -541,38 +541,38 @@ if __name__ == "__main__":
                         ("abc", 70, "글자"), (None, 70, "빈값"),
                         (True, 70, "키 True"), (170, True, "몸무게 True")]:
         try:
-            to_model({**보통, "height_cm": ht, "weight_kg": wt})
+            to_model({**base_man, "height_cm": ht, "weight_kg": wt})
             chk(f"{why} 를 막는다", False, "← 통과했다")
         except InputError:
             chk(f"{why} 를 막는다", True)
 
     print("\n[키·몸무게 — 받아야 하는 것]")
-    want = float(to_model({**보통, "height_cm": 170.0, "weight_kg": 70.0}).bmi.iloc[0])
-    got  = float(to_model({**보통, "height_cm": "170", "weight_kg": "70"}).bmi.iloc[0])
+    want = float(to_model({**base_man, "height_cm": 170.0, "weight_kg": 70.0}).bmi.iloc[0])
+    got  = float(to_model({**base_man, "height_cm": "170", "weight_kg": "70"}).bmi.iloc[0])
     chk("문자열 '170' 은 170 과 같은 결과", got == want, f"{got:.4f}")
 
     print("\n[나이는 정수만]")
     for age, keep in [(52, True), (52.0, True), (52.5, False), (80.5, False)]:
         try:
-            to_model({**보통, "age": age}); chk(f"{age} → {'받는다' if keep else '막는다'}", keep)
+            to_model({**base_man, "age": age}); chk(f"{age} → {'받는다' if keep else '막는다'}", keep)
         except InputError:
             chk(f"{age} → {'받는다' if keep else '막는다'}", not keep)
     try:
-        to_model({**보통, "age": True}); chk("나이 True 를 막는다", False)
+        to_model({**base_man, "age": True}); chk("나이 True 를 막는다", False)
     except InputError:
         chk("나이 True 를 막는다", True)
 
     print("\n[건너뛰기]")
-    x = to_model({**보통, "drink_freq": "전혀", "binge_freq": None})
+    x = to_model({**base_man, "drink_freq": "전혀", "binge_freq": None})
     chk("음주 '전혀' → 7잔 묻지 않고 1", float(x.binge.iloc[0]) == 1.0
         and float(x.drink_week.iloc[0]) == 1.0)
-    x = to_model({**보통, "smoked_ever": "없다", "smoking_now": None})
+    x = to_model({**base_man, "smoked_ever": "없다", "smoking_now": None})
     chk("'피운 적 없다' → 현재 묻지 않고 비흡연 0", float(x.smoking.iloc[0]) == 0.0)
-    x = to_model({**보통, "htn_dx": "없다", "htn_med": None})
+    x = to_model({**base_man, "htn_dx": "없다", "htn_med": None})
     chk("고혈압 '없다' → 약 묻지 않고 0", float(x.htn_med.iloc[0]) == 0.0)
 
     print("\n[모름]")
-    x = to_model({**보통, "dm_family": "모른다", "smoked_ever": "모른다",
+    x = to_model({**base_man, "dm_family": "모른다", "smoked_ever": "모른다",
                   "smoking_now": "모른다", "drink_freq": "모른다", "binge_freq": "모른다"})
     chk("네 칸이 NaN 으로 남는다",
         all(np.isnan(float(x[c].iloc[0])) for c in ("dm_family", "smoking", "drink_week", "binge")))
@@ -581,35 +581,35 @@ if __name__ == "__main__":
             for c in ("dm_family", "smoking", "drink_week", "binge")))
     chk("그래도 확률이 나온다", 0 < float(M.predict(pipe, x)[0]) < 1,
         f"{float(M.predict(pipe, x)[0]):.4f}")
-    x = to_model({**보통, "drink_freq": "모른다", "binge_freq": "주1회"})
+    x = to_model({**base_man, "drink_freq": "모른다", "binge_freq": "주1회"})
     chk("음주 모름 + 7잔 응답도 받는다 (학습 표본에는 0명)",
         np.isnan(float(x.drink_week.iloc[0])) and float(x.binge.iloc[0]) == 4.0)
 
     print("\n[보기 밖의 답]")
     for field, val in [("sex", "남자"), ("drink_freq", "매일"), ("dm_family", "아마도")]:
         try:
-            to_model({**보통, field: val}); chk(f"{field}='{val}' 을 막는다", False)
+            to_model({**base_man, field: val}); chk(f"{field}='{val}' 을 막는다", False)
         except InputError:
             chk(f"{field}='{val}' 을 막는다", True)
 
     # ══ v2 · 카드 셋 ═════════════════════════════════════════════════════
     # 계약 8절 「꼭 확인할 경우」를 그대로 옮긴다.
     print("\n[v2 등록]")
-    chk("개수를 코드에 적지 않았다", len(카드) == 3, f"(지금 {len(카드)}장)")
-    chk("순서가 후보 순위다", [c["id"] for c in 카드] == ["dm", "lipid", "uric"])
+    chk("개수를 코드에 적지 않았다", len(CARDS) == 3, f"(지금 {len(CARDS)}장)")
+    chk("순서가 후보 순위다", [c["id"] for c in CARDS] == ["dm", "lipid", "uric"])
     chk("라벨이 병 이름이 아니다",
-        [c["라벨"] for c in 카드] == ["혈당", "혈중 지질", "요산"])
-    chk("지질만 입력이 9칸", [len(c["입력"]) for c in 카드] == [11, 9, 11])
+        [c["라벨"] for c in CARDS] == ["혈당", "혈중 지질", "요산"])
+    chk("지질만 입력이 9칸", [len(c["입력"]) for c in CARDS] == [11, 9, 11])
     chk("지질이 뺀 둘은 자기 정답이다",
-        set(ELEVEN) - set(LIPID_입력) == {"dyslip_dx", "dyslip_med"})
+        set(ELEVEN) - set(LIPID_INPUTS) == {"dyslip_dx", "dyslip_med"})
     import model_lipid as ML
-    chk("지질 입력이 학습과 같은 9칸", LIPID_입력 == ML.NINE)
+    chk("지질 입력이 학습과 같은 9칸", LIPID_INPUTS == ML.NINE)
 
     def card_statuses(r):
         return {c["id"]: c["상태"] for c in r["카드"]}
 
     print("\n[v2 판정]")
-    r = evaluate_cards(보통)
+    r = evaluate_cards(base_man)
     chk("아무 데도 안 걸리면 셋 다 ok",
         r["상태"] == "ok" and card_statuses(r) == {"dm": "ok", "lipid": "ok", "uric": "ok"})
     chk("ok 카드마다 자기 칸 수만큼 입력이 온다",
@@ -617,60 +617,60 @@ if __name__ == "__main__":
     chk("지질 입력에 dyslip_ 가 없다",
         not [k for k in r["카드"][1]["입력"].columns if k.startswith("dyslip")])
 
-    r = evaluate_cards({**보통, "dm_dx": "있다"})
+    r = evaluate_cards({**base_man, "dm_dx": "있다"})
     chk("당뇨 진단 → 당뇨만 막힌다",
         r["상태"] == "ok" and card_statuses(r) == {"dm": "ineligible", "lipid": "ok", "uric": "ok"})
 
-    r = evaluate_cards({**보통, "dm_dx": "모른다"})
+    r = evaluate_cards({**base_man, "dm_dx": "모른다"})
     chk("당뇨 진단 모름 → 당뇨만 막힌다",
         r["상태"] == "ok" and card_statuses(r)["dm"] == "ineligible" and card_statuses(r)["uric"] == "ok")
 
-    r = evaluate_cards({**보통, "dyslip_dx": "있다", "dyslip_med": "안함"})
+    r = evaluate_cards({**base_man, "dyslip_dx": "있다", "dyslip_med": "안함"})
     chk("이상지질 진단 → 지질만 막힌다",
         card_statuses(r) == {"dm": "ok", "lipid": "ineligible", "uric": "ok"})
     chk("막힌 지질도 당뇨·요산의 입력은 산다",
         r["카드"][0]["입력"] is not None and r["카드"][2]["입력"] is not None)
 
-    r = evaluate_cards({**보통, "dyslip_dx": "있다", "dyslip_med": "복용"})
+    r = evaluate_cards({**base_man, "dyslip_dx": "있다", "dyslip_med": "복용"})
     chk("약을 드셔도 지질만 막힌다", card_statuses(r)["lipid"] == "ineligible")
 
-    r = evaluate_cards({**보통, "dm_dx": "있다", "dyslip_dx": "있다", "dyslip_med": "안함"})
+    r = evaluate_cards({**base_man, "dm_dx": "있다", "dyslip_dx": "있다", "dyslip_med": "안함"})
     chk("둘이 막혀도 요산은 나온다",
         r["상태"] == "ok" and card_statuses(r)["uric"] == "ok")
 
-    r = evaluate_cards({**보통, "dm_dx": "있다", "dyslip_dx": "있다", "dyslip_med": "안함",
+    r = evaluate_cards({**base_man, "dm_dx": "있다", "dyslip_dx": "있다", "dyslip_med": "안함",
              "age": 18})
     chk("19세 미만은 셋 다 막고 사유가 하나다",
         r["상태"] == "ineligible" and r["사유"] and
         set(card_statuses(r).values()) == {"ineligible"})
 
-    r = evaluate_cards({**여자, "pregnant": "예"})
+    r = evaluate_cards({**base_woman, "pregnant": "예"})
     chk("임신은 셋 다 막는다",
         r["상태"] == "ineligible" and set(card_statuses(r).values()) == {"ineligible"})
 
-    r = evaluate_cards({**보통, "height_cm": 172.0, "weight_kg": 260.0})
+    r = evaluate_cards({**base_man, "height_cm": 172.0, "weight_kg": 260.0})
     chk("체질량지수 밖은 셋 다 막는다",
         r["상태"] == "ineligible" and set(card_statuses(r).values()) == {"ineligible"})
     chk("그 사유에 당뇨 지침을 가리키지 않는다",
         "대한당뇨병학회" not in (r["사유"] or ""))
 
     print("\n[v2 요산 확률 숨김]")
-    for age, 여부 in [(69, False), (70, True), (80, True)]:
-        r = evaluate_cards({**여자, "age": age})
-        숨김 = r["카드"][2]["숨김"]
-        chk(f"여성 {age}세 → {'숨긴다' if 여부 else '보여준다'}",
-            bool(숨김) == 여부)
+    for age, should_hide in [(69, False), (70, True), (80, True)]:
+        r = evaluate_cards({**base_woman, "age": age})
+        hidden = r["카드"][2]["숨김"]
+        chk(f"여성 {age}세 → {'숨긴다' if should_hide else '보여준다'}",
+            bool(hidden) == should_hide)
         chk(f"  여성 {age}세도 입력·상태는 그대로", card_statuses(r)["uric"] == "ok" and
             r["카드"][2]["입력"] is not None)
     for age in (70, 80):
-        r = evaluate_cards({**보통, "age": age})
+        r = evaluate_cards({**base_man, "age": age})
         chk(f"남성 {age}세는 숨기지 않는다", r["카드"][2]["숨김"] is None)
-    r = evaluate_cards({**여자, "age": 75})
+    r = evaluate_cards({**base_woman, "age": 75})
     chk("숨겨도 당뇨·지질 카드는 영향 없다",
         r["카드"][0]["숨김"] is None and r["카드"][1]["숨김"] is None)
 
     print("\n[v2 안내 — 당뇨 진단자의 지질 카드]")
-    r = evaluate_cards({**보통, "dm_dx": "있다"})
+    r = evaluate_cards({**base_man, "dm_dx": "있다"})
     chk("당뇨 진단이면 지질 카드에 안내가 붙는다",
         r["카드"][1].get("안내") == "dm_annual_lipid")
     chk("  그 사람의 당뇨 카드는 막힌다", card_statuses(r)["dm"] == "ineligible")
@@ -679,10 +679,10 @@ if __name__ == "__main__":
     chk("안내는 글자가 아니라 코드다",
         all("요" not in (c.get("안내") or "") for c in r["카드"]),
         "글자가 서버에 생기면 대본·화면과 세 군데가 된다")
-    for 답, 왜 in [("없다", "진단 없음"), ("모른다", "진단 모름")]:
-        r = evaluate_cards({**보통, "dm_dx": 답})
-        chk(f"{왜}이면 지질 카드에 안내가 없다", r["카드"][1].get("안내") is None)
-    r = evaluate_cards({**보통, "dm_dx": "있다", "dyslip_dx": "있다", "dyslip_med": "복용"})
+    for answer, case in [("없다", "진단 없음"), ("모른다", "진단 모름")]:
+        r = evaluate_cards({**base_man, "dm_dx": answer})
+        chk(f"{case}이면 지질 카드에 안내가 없다", r["카드"][1].get("안내") is None)
+    r = evaluate_cards({**base_man, "dm_dx": "있다", "dyslip_dx": "있다", "dyslip_med": "복용"})
     chk("지질 카드가 막히면 안내도 붙지 않는다",
         card_statuses(r)["lipid"] == "ineligible" and r["카드"][1].get("안내") is None,
         "보여주지 않기로 한 것을 권하는 말이 된다")
@@ -691,15 +691,15 @@ if __name__ == "__main__":
     for field, val in [("sex", "남자"), ("dm_dx", "글쎄"), ("dyslip_dx", "모른다"),
                        ("dyslip_med", "모른다"), ("age", "쉰둘")]:
         try:
-            evaluate_cards({**보통, "dyslip_dx": "있다", field: val})
+            evaluate_cards({**base_man, "dyslip_dx": "있다", field: val})
             chk(f"{field}='{val}' 은 요청 전체를 거절", False)
         except InputError:
             chk(f"{field}='{val}' 은 요청 전체를 거절", True)
 
     print("\n[v2 가 옛 경로를 건드리지 않았나]")
-    chk("to_model 은 여전히 11칸", list(to_model(보통).columns) == ELEVEN)
+    chk("to_model 은 여전히 11칸", list(to_model(base_man).columns) == ELEVEN)
     try:
-        to_model({**보통, "dyslip_dx": "있다", "dyslip_med": "안함"})
+        to_model({**base_man, "dyslip_dx": "있다", "dyslip_med": "안함"})
         chk("옛 경로는 이상지질 진단을 막지 않는다", True)
     except RejectionError:
         chk("옛 경로는 이상지질 진단을 막지 않는다", False)

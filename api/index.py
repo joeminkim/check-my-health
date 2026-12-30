@@ -65,10 +65,10 @@ STATE: dict = {"ready": False, "why": "아직 시작하지 않았다", "meta": N
 
 
 # 카드별 준비 상태. **한 모델이 죽어도 나머지 카드는 돈다** — 계약 4절.
-모델: dict = {}         # 카드 id → {"ok", "why", "meta", "onnx", "ms"}
+MODELS: dict = {}         # 카드 id → {"ok", "why", "meta", "onnx", "ms"}
 
 
-def _load_and_verify(이름: str) -> dict:
+def _load_and_verify(model_name: str) -> dict:
     """모델 하나를 올리고 **검산한다.** 통과하기 전에는 준비 완료라고 하지 않는다.
 
     검사하는 것은 "정해진 입력 여섯 줄에서 저장 당시와 같은 확률이 나오는가" 다.
@@ -76,11 +76,11 @@ def _load_and_verify(이름: str) -> dict:
     만든 것이고 실제 사람이 아니다 (D-051).
     """
     t0 = time.perf_counter()
-    onnx = ROOT / "models" / f"{이름}.onnx"
+    onnx = ROOT / "models" / f"{model_name}.onnx"
     def _load_result(**kw):
         return {"onnx": onnx, "ms": round((time.perf_counter() - t0) * 1000, 1), **kw}
     try:
-        meta = M.load_meta(이름)
+        meta = M.load_meta(model_name)
         if not onnx.exists():
             raise FileNotFoundError(f"{onnx.name} 이 없다")
         for k in ("입력", "검산용 입력", "검산용 기대 확률"):
@@ -95,7 +95,7 @@ def _load_and_verify(이름: str) -> dict:
         # 베낀 쪽의 결함(NaN 이면 통과)까지 함께 옮겨졌다 — D-057.
         off = M.verify_probabilities(
             M.onnx_predict(onnx, pd.DataFrame(rows), cols),
-            meta["검산용 기대 확률"], n, TOL, f"{이름} 시작 검산")
+            meta["검산용 기대 확률"], n, TOL, f"{model_name} 시작 검산")
         return _load_result(ok=True, why=None, meta=meta, off=off)
     except Exception as e:                                   # noqa: BLE001
         return _load_result(ok=False, why=f"{type(e).__name__}: {e}", meta=None, off=None)
@@ -108,13 +108,13 @@ def _warm() -> None:
     보고 503 을 내기 때문이다. 당뇨가 죽고 지질이 살아 있으면 옛 경로는 503,
     새 경로(`/api/cards`)는 200 에 지질 카드만 담아 돌려준다.
     """
-    for c in A.카드:
-        모델[c["id"]] = r = _load_and_verify(c["onnx"])
+    for c in A.CARDS:
+        MODELS[c["id"]] = r = _load_and_verify(c["onnx"])
         if r["ok"]:
             log.info("%s 준비 완료 %sms · 검산 최대 차이 %.2e", c["id"], r["ms"], r["off"])
         else:
             log.error("%s 준비 실패 %sms · %s", c["id"], r["ms"], r["why"])
-    dm = 모델["dm"]
+    dm = MODELS["dm"]
     STATE.update(ready=dm["ok"], why=dm["why"], meta=dm["meta"], load_ms=dm["ms"])
 
 
@@ -140,7 +140,7 @@ async def log_timing_only(request: Request, call_next):
 # 접속 정보에서 담을 헤더. **목록으로 고른다 — 전부 담지 않는다.**
 # Vercel 이 요청마다 끼워 넣는 x-vercel-oidc-token 과 x-vercel-proxy-signature 는
 # 자격증명이다. 입력값이 아니고, 저장하면 저장소에 토큰이 쌓인다.
-접속헤더 = ("x-vercel-ip-country", "x-vercel-ip-city", "x-vercel-ip-country-region",
+CONNECTION_HEADERS = ("x-vercel-ip-country", "x-vercel-ip-city", "x-vercel-ip-country-region",
           "x-vercel-ip-continent", "x-vercel-ip-latitude", "x-vercel-ip-longitude",
           "x-vercel-ip-postal-code", "x-vercel-ip-timezone", "x-vercel-ip-as-number",
           "user-agent", "referer", "accept-language",
@@ -155,29 +155,29 @@ def connection_info(request: Request) -> dict:
     """
     h = request.headers
     ip = (h.get("x-forwarded-for") or h.get("x-real-ip") or "").split(",")[0].strip()
-    밖 = {"ip": ip or None}
-    밖.update({k.replace("x-vercel-ip-", "").replace("x-vercel-", ""): h.get(k)
-               for k in 접속헤더 if h.get(k)})
-    return 밖
+    info = {"ip": ip or None}
+    info.update({k.replace("x-vercel-ip-", "").replace("x-vercel-", ""): h.get(k)
+               for k in CONNECTION_HEADERS if h.get(k)})
+    return info
 
 
-칸 = ("age", "dm_dx", "sex", "pregnant", "height_cm", "weight_kg", "dm_family",
+ALLOWED_FIELDS = ("age", "dm_dx", "sex", "pregnant", "height_cm", "weight_kg", "dm_family",
      "htn_dx", "htn_med", "dyslip_dx", "dyslip_med", "smoked_ever", "smoking_now",
      "drink_freq", "binge_freq")
-관문 = ("나이", "진단있음", "진단모름", "임신중", "임신모름", "체질량")
-자리 = 칸 + ("막힘", "확인", "결과")            # 떠남·건의 가 가리킬 수 있는 곳
-의향 = ("받아볼생각", "아니오", "이미예정")
-물음 = ("공복혈당", "당화혈색소", "검사")      # 결과를 보고 눌러서 물은 것
+GATES = ("나이", "진단있음", "진단모름", "임신중", "임신모름", "체질량")
+ALLOWED_PLACES = ALLOWED_FIELDS + ("막힘", "확인", "결과")            # 떠남·건의 가 가리킬 수 있는 곳
+INTENTS = ("받아볼생각", "아니오", "이미예정")
+RESULT_QUESTIONS = ("공복혈당", "당화혈색소", "검사")      # 결과를 보고 눌러서 물은 것
 
 # 어느 카드에서 일어난 일인가. **첫 배포부터 받는다** — 계약 7절. 빠뜨린 카드
 # 정보는 나중에 복원할 수 없다. 목록은 등록표에서 가져온다(개수를 적지 않는다).
-카드id = tuple(c["id"] for c in A.카드)
+CARD_IDS = tuple(c["id"] for c in A.CARDS)
 
 # 무엇 → 그 일에 허용되는 `어디`. (None,) 은 "어디가 없어야 한다" 는 뜻이다.
-하는일 = {"시작": (None,), "막힘": 관문, "떠남": 자리,
-        "열림": (None,), "마침": (None,), "의향": 의향, "물음": 물음}
+EVENT_PLACES = {"시작": (None,), "막힘": GATES, "떠남": ALLOWED_PLACES,
+        "열림": (None,), "마침": (None,), "의향": INTENTS, "물음": RESULT_QUESTIONS}
 
-상한 = 4096            # 설문 15칸은 실제로 300바이트쯤이다. 넉넉히 열 배 넘게 둔다
+MAX_BODY_BYTES = 4096            # 설문 15칸은 실제로 300바이트쯤이다. 넉넉히 열 배 넘게 둔다
 
 
 async def read_body(request: Request):
@@ -189,19 +189,19 @@ async def read_body(request: Request):
 
     돌려주는 값은 (딕셔너리, 오류응답) 이고 둘 중 하나는 None 이다.
     """
-    적힌크기 = request.headers.get("content-length")
-    if 적힌크기 and 적힌크기.isdigit() and int(적힌크기) > 상한:
+    declared_size = request.headers.get("content-length")
+    if declared_size and declared_size.isdigit() and int(declared_size) > MAX_BODY_BYTES:
         return None, JSONResponse(status_code=413, content={"error": "본문이 너무 크다"})
     raw = await request.body()
-    if len(raw) > 상한:
+    if len(raw) > MAX_BODY_BYTES:
         return None, JSONResponse(status_code=413, content={"error": "본문이 너무 크다"})
     try:
-        몸 = json.loads(raw)
+        body = json.loads(raw)
     except Exception:                                        # noqa: BLE001
         return None, JSONResponse(status_code=400, content={"error": "본문이 JSON 이 아니다"})
-    if not isinstance(몸, dict):
+    if not isinstance(body, dict):
         return None, JSONResponse(status_code=400, content={"error": "본문은 객체여야 한다"})
-    return 몸, None
+    return body, None
 
 
 def _version() -> dict:
@@ -231,44 +231,44 @@ async def predict(request: Request):
     if not STATE["ready"]:
         return JSONResponse(status_code=503, content={"error": "모델이 준비되지 않았다",
                                           "why": STATE["why"]})
-    answers, 틀림 = await read_body(request)
-    if 틀림:
-        return 틀림
+    answers, error = await read_body(request)
+    if error:
+        return error
 
     # 남기는 것은 **설문 칸에 있는 답 + 결과 + 접속 정보**다. 접속 정보(IP·위치·
     # 기기)는 사용자 결정으로 담는다 — 5ca6665.
     #
-    # `칸` 으로 거르는 이유: 예전에는 받은 것을 그대로 남겼다. 설문에 없는 키도,
+    # `ALLOWED_FIELDS` 로 거르는 이유: 예전에는 받은 것을 그대로 남겼다. 설문에 없는 키도,
     # 거절한 요청도 전부 저장돼서 **누구나 큰 덩어리를 보내 저장소를 채울 수**
     # 있었다. 크기 상한(본문)과 키 목록(칸) 둘 다 필요하다 — 상한만 두면 4KB씩
     # 아무 키나 쌓이고, 목록만 두면 `age` 에 4MB 를 담아 보낼 수 있다.
     sid = answers.get("sid")
-    적음 = {k: v for k, v in answers.items() if k in 칸}
-    버린수 = len(answers) - len(적음) - (1 if "sid" in answers else 0)
-    if 버린수 > 0:
-        적음["버린칸수"] = 버린수            # 내용은 안 남긴다. 수만 남긴다
-    접속 = connection_info(request)
+    saved_answers = {k: v for k, v in answers.items() if k in ALLOWED_FIELDS}
+    dropped_count = len(answers) - len(saved_answers) - (1 if "sid" in answers else 0)
+    if dropped_count > 0:
+        saved_answers["버린칸수"] = dropped_count            # 내용은 안 남긴다. 수만 남긴다
+    connection = connection_info(request)
 
     try:
         row = A.to_model(answers)
     except A.NotEligibleError as e:
         # **확률을 넣지 않는다.** 되묻는 화면이 아니라 설명하는 화면을 보여야 한다.
-        S.save_record("답", {"sid": sid, "결과": "적용대상아님", "이유": str(e), "답": 적음, "접속": 접속})
+        S.save_record("답", {"sid": sid, "결과": "적용대상아님", "이유": str(e), "답": saved_answers, "접속": connection})
         return JSONResponse(status_code=422, content={"eligible": False, "reason": str(e),
                                           **_version()})
     except A.InputError as e:
-        S.save_record("답", {"sid": sid, "결과": "입력오류", "이유": str(e), "답": 적음, "접속": 접속})
+        S.save_record("답", {"sid": sid, "결과": "입력오류", "이유": str(e), "답": saved_answers, "접속": connection})
         return JSONResponse(status_code=400, content={"error": str(e)})
 
     p = float(M.onnx_predict(ONNX, row, STATE["meta"]["입력"])[0])
     # **모델에 실제로 들어간 11칸도 남긴다.** 답만 남기면 "왜 이 숫자가 나왔나" 를
     # 나중에 보려면 변환을 다시 돌려야 하고, 그때 변환 코드가 바뀌어 있으면 그 사람이
     # 받은 숫자를 재현할 수 없다. NaN 은 JSON 에 넣을 수 없어 None 으로 바꾼다.
-    들어간값 = {k: (None if pd.isna(v) else float(v)) for k, v in row.iloc[0].items()}
+    model_input = {k: (None if pd.isna(v) else float(v)) for k, v in row.iloc[0].items()}
     S.save_record("답", {"sid": sid, "결과": "확률", "확률": round(p, 6),
-                "답": 적음, "입력": 들어간값,
+                "답": saved_answers, "입력": model_input,
                 "모델": STATE["meta"].get("name"), "모델날짜": STATE["meta"].get("만든 날"),
-                "접속": 접속})
+                "접속": connection})
     return {"eligible": True, "probability": round(p, 6), **_version()}
 
 
@@ -290,76 +290,76 @@ async def cards(request: Request):
         전부 ineligible 이면             422
         그 밖에 ok 가 0 이면             503    (대상인 카드가 모두 장애)
     """
-    answers, 틀림 = await read_body(request)
-    if 틀림:
-        return 틀림
+    answers, error = await read_body(request)
+    if error:
+        return error
 
     sid = answers.get("sid")
-    적음 = {k: v for k, v in answers.items() if k in 칸}
-    버린수 = len(answers) - len(적음) - (1 if "sid" in answers else 0)
-    if 버린수 > 0:
-        적음["버린칸수"] = 버린수            # 내용은 안 남긴다. 수만 남긴다
-    접속 = connection_info(request)
+    saved_answers = {k: v for k, v in answers.items() if k in ALLOWED_FIELDS}
+    dropped_count = len(answers) - len(saved_answers) - (1 if "sid" in answers else 0)
+    if dropped_count > 0:
+        saved_answers["버린칸수"] = dropped_count            # 내용은 안 남긴다. 수만 남긴다
+    connection = connection_info(request)
 
-    def record_and_respond(코드, 몸, 결과):
-        S.save_record("답", {"sid": sid, "schema": 2, "결과": 결과, "답": 적음,
-                    "카드": 몸.get("cards"), "이유": 몸.get("reason"),
-                    "접속": 접속})
-        return JSONResponse(status_code=코드, content=몸,
+    def record_and_respond(status_code, body, result):
+        S.save_record("답", {"sid": sid, "schema": 2, "결과": result, "답": saved_answers,
+                    "카드": body.get("cards"), "이유": body.get("reason"),
+                    "접속": connection})
+        return JSONResponse(status_code=status_code, content=body,
                             headers={"Cache-Control": "no-store"})
 
     try:
-        판 = A.evaluate_cards(answers)
+        evaluation = A.evaluate_cards(answers)
     except A.InputError as e:
         # **카드별로 가르지 않는다.** 보기에 없는 값은 요청 전체의 문제다.
         S.save_record("답", {"sid": sid, "schema": 2, "결과": "입력오류", "이유": str(e),
-                    "답": 적음, "접속": 접속})
+                    "답": saved_answers, "접속": connection})
         return JSONResponse(status_code=400, content={"error": str(e)})
 
-    나갈것, 기록용 = [], []
-    for c in 판["카드"]:
-        상태, 숨김 = c["상태"], c["숨김"]
-        확률 = 들어간값 = None
-        m = 모델.get(c["id"], {})
-        if 상태 == "ok" and not m.get("ok"):
-            상태 = "unavailable"
-        elif 상태 == "ok":
-            확률 = round(float(M.onnx_predict(m["onnx"], c["입력"],
+    response_cards, record_cards = [], []
+    for c in evaluation["카드"]:
+        status, hidden_reason = c["상태"], c["숨김"]
+        probability = model_input = None
+        m = MODELS.get(c["id"], {})
+        if status == "ok" and not m.get("ok"):
+            status = "unavailable"
+        elif status == "ok":
+            probability = round(float(M.onnx_predict(m["onnx"], c["입력"],
                                              m["meta"]["입력"])[0]), 6)
             # **실제 모델 입력**은 `prepare()` 뒤의 값이다 — 계약 7절.
             # `to_model()` 출력의 `null` 은 ONNX 에 `-1` 로 들어간다.
-            몫 = M.prepare(c["입력"], list(c["입력"].columns))
-            들어간값 = {k: (None if pd.isna(v) else float(v))
-                      for k, v in 몫.iloc[0].items()}
+            prepared = M.prepare(c["입력"], list(c["입력"].columns))
+            model_input = {k: (None if pd.isna(v) else float(v))
+                      for k, v in prepared.iloc[0].items()}
 
-        나갈것.append({
-            "id": c["id"], "label": c["라벨"], "status": 상태,
+        response_cards.append({
+            "id": c["id"], "label": c["라벨"], "status": status,
             # 숨긴 카드는 **확률을 화면에 보내지 않는다** — 12절 ㉥.
-            "probability": None if 숨김 else 확률,
+            "probability": None if hidden_reason else probability,
             # 숨김도 **코드**다 (`uric_low_70f`). 글자는 화면이 가진다 — 4절.
-            "hidden_reason_code": 숨김 if 상태 == "ok" else None,
-            "reason": c["사유"] or (m.get("why") if 상태 == "unavailable" else None),
+            "hidden_reason_code": hidden_reason if status == "ok" else None,
+            "reason": c["사유"] or (m.get("why") if status == "unavailable" else None),
             # 안내는 **코드**다 (`dm_annual_lipid`). 글자는 화면이 가진다 — 4절.
             # 막힌 카드에는 열쇠가 아예 없으므로 `.get` 으로 읽는다.
-            "notice": c.get("안내") if 상태 == "ok" else None,
+            "notice": c.get("안내") if status == "ok" else None,
             "model": (m.get("meta") or {}).get("name"),
         })
         # 기록에는 숨긴 확률도 남긴다. 안 그러면 모델을 고친 뒤 그 사람들을
         # 견줄 자료가 없다 — 보여주지 않는 것과 재지 않는 것은 다르다.
-        기록용.append({**나갈것[-1], "확률": 확률, "입력": 들어간값,
+        record_cards.append({**response_cards[-1], "확률": probability, "입력": model_input,
                      "card_id": c["id"]})
 
-    몸 = {"schema_version": 2, "cards": 나갈것, "server": _version()}
+    body = {"schema_version": 2, "cards": response_cards, "server": _version()}
 
-    상태들 = [c["status"] for c in 나갈것]
-    if "ok" in 상태들:
-        S.save_record("답", {"sid": sid, "schema": 2, "결과": "확률", "답": 적음,
-                    "카드": 기록용, "접속": 접속})
-        return JSONResponse(content=몸, headers={"Cache-Control": "no-store"})
-    if set(상태들) == {"ineligible"}:
-        몸["reason"] = 판["사유"]            # 공통으로 막혔으면 하나, 아니면 None
-        return record_and_respond(422, 몸, "적용대상아님")
-    return record_and_respond(503, 몸, "모델없음")
+    statuses = [c["status"] for c in response_cards]
+    if "ok" in statuses:
+        S.save_record("답", {"sid": sid, "schema": 2, "결과": "확률", "답": saved_answers,
+                    "카드": record_cards, "접속": connection})
+        return JSONResponse(content=body, headers={"Cache-Control": "no-store"})
+    if set(statuses) == {"ineligible"}:
+        body["reason"] = evaluation["사유"]            # 공통으로 막혔으면 하나, 아니면 None
+        return record_and_respond(422, body, "적용대상아님")
+    return record_and_respond(503, body, "모델없음")
 
 
 # ── 어디서 그만뒀나 ──────────────────────────────────────────────────────
@@ -383,85 +383,85 @@ async def event(request: Request):
 
     목록 밖을 받지 않는 것이 핵심이다. 화면에서 사람이 적은 값(키·몸무게·나이)
     은 여기로 **한 글자도** 오지 않는다 — 그건 `/api/predict` 가 받는다.
-    여기 오는 것은 `칸`·`관문` 목록에 있는 **이름**과, 열쇠까지 검사하는
+    여기 오는 것은 `ALLOWED_FIELDS`·`GATES` 목록에 있는 **이름**과, 열쇠까지 검사하는
     `머문시간`·`고친칸`, 그리고 길이만 보고 자르는 `유입` 이다.
 
     목록에 없는 것을 400 으로 되돌리는 이유: 조용히 받아주면 화면 쪽 오타를
     영원히 모른 채 **빈 통계를 모으게** 된다. 검산이 실패할 수 있어야 한다.
     """
-    몸, 틀림 = await read_body(request)
-    if 틀림:
-        return 틀림
+    body, error = await read_body(request)
+    if error:
+        return error
 
-    sid = 몸.get("sid")
+    sid = body.get("sid")
     if not isinstance(sid, str) or not re.fullmatch(r"[A-Za-z0-9-]{1,36}", sid):
         return JSONResponse(status_code=400, content={"error": "sid 가 이상하다"})
 
-    무엇 = 몸.get("무엇")
-    if 무엇 not in 하는일:
-        return JSONResponse(status_code=400, content={"error": f"모르는 일: {무엇!r}"})
+    event = body.get("무엇")
+    if event not in EVENT_PLACES:
+        return JSONResponse(status_code=400, content={"error": f"모르는 일: {event!r}"})
 
-    어디 = 몸.get("어디")
-    if 어디 not in 하는일[무엇]:
+    place = body.get("어디")
+    if place not in EVENT_PLACES[event]:
         return JSONResponse(status_code=400,
-                            content={"error": f"{무엇} 의 자리가 아니다: {어디!r}"})
+                            content={"error": f"{event} 의 자리가 아니다: {place!r}"})
 
     # 카드 id. **없어도 된다** — 옛 화면은 안 보내고, 카드와 무관한 일도 있다.
     # 있으면 등록된 id 여야 한다. 목록 밖을 조용히 받으면 빈 통계가 쌓인다.
-    카드 = 몸.get("카드")
-    if 카드 is not None and 카드 not in 카드id:
+    card_id = body.get("카드")
+    if card_id is not None and card_id not in CARD_IDS:
         return JSONResponse(status_code=400,
-                            content={"error": f"모르는 카드: {카드!r}"})
+                            content={"error": f"모르는 카드: {card_id!r}"})
 
-    셈 = {}
+    details = {}
     for k in ("깊이", "고침"):
-        v = 몸.get(k)
+        v = body.get(k)
         if v is None:
             continue
         if not isinstance(v, int) or isinstance(v, bool) or not 0 <= v <= 99:
             return JSONResponse(status_code=400, content={"error": f"{k} 가 이상하다"})
-        셈[k] = v
+        details[k] = v
 
     # ── 마침이 실어오는 것 — 세션에 딸린 값이라 답과 따로 온다 ──────────────
     #
     # `머문시간` 은 열쇠가 **질문 id** 이고 값이 수다. 그래서 자유 입력이
     # 아니다 — 이 엔드포인트의 "목록 밖은 안 받는다" 가 그대로 유지된다.
     # 열쇠를 안 보면 여기가 아무 글자나 들어오는 구멍이 된다.
-    if "머문시간" in 몸:
-        t = 몸["머문시간"]
-        if not isinstance(t, dict) or len(t) > len(칸):
+    if "머문시간" in body:
+        t = body["머문시간"]
+        if not isinstance(t, dict) or len(t) > len(ALLOWED_FIELDS):
             return JSONResponse(status_code=400, content={"error": "머문시간 이 이상하다"})
-        밖 = sorted(set(t) - set(칸))
-        if 밖:
+        unknown = sorted(set(t) - set(ALLOWED_FIELDS))
+        if unknown:
             return JSONResponse(status_code=400,
-                                content={"error": f"머문시간 에 모르는 칸: {밖[:3]}"})
+                                content={"error": f"머문시간 에 모르는 칸: {unknown[:3]}"})
         for k, v in t.items():
             if isinstance(v, bool) or not isinstance(v, (int, float)) or not 0 <= v <= 3600:
                 return JSONResponse(status_code=400,
                                     content={"error": f"머문시간[{k}] 이 이상하다"})
-        셈["머문시간"] = {k: round(float(v), 1) for k, v in t.items()}
+        details["머문시간"] = {k: round(float(v), 1) for k, v in t.items()}
 
-    if "고친칸" in 몸:
-        g = 몸["고친칸"]
+    if "고친칸" in body:
+        g = body["고친칸"]
         if not isinstance(g, list) or len(g) > 20:
             return JSONResponse(status_code=400, content={"error": "고친칸 이 이상하다"})
-        밖 = sorted({x for x in g if x not in 칸})
-        if 밖:
+        unknown = sorted({x for x in g if x not in ALLOWED_FIELDS})
+        if unknown:
             return JSONResponse(status_code=400,
-                                content={"error": f"고친칸 에 모르는 칸: {밖[:3]}"})
-        셈["고친칸"] = g               # 같은 칸이 두 번 있어도 둔다 — 횟수가 보인다
+                                content={"error": f"고친칸 에 모르는 칸: {unknown[:3]}"})
+        details["고친칸"] = g               # 같은 칸이 두 번 있어도 둔다 — 횟수가 보인다
 
     # ── 열림이 실어오는 것 — 이 엔드포인트에서 자유 문자열이 오는 곳 ────────
     # 주소창 질의와 referrer 는 우리가 정할 수 없는 값이다. 그래서 내용은 보지
     # 않고 길이만 자른다. 자르는 쪽이 거절보다 낫다 — 유입은 잃으면 끝이다.
-    if "유입" in 몸:
-        u = 몸["유입"]
+    if "유입" in body:
+        u = body["유입"]
         if not isinstance(u, dict) or set(u) - {"q", "ref"}:
             return JSONResponse(status_code=400, content={"error": "유입 이 이상하다"})
-        셈["유입"] = {k: str(v)[:200] for k, v in u.items() if v}
+        details["유입"] = {k: str(v)[:200] for k, v in u.items() if v}
 
-    S.save_record("일", {"sid": sid, "무엇": 무엇, **({"어디": 어디} if 어디 else {}),
-                **({"card_id": 카드} if 카드 else {}), **셈,
+    S.save_record("일", {"sid": sid, "무엇": event, **({"어디": place} if place else {}),
+                **({"card_id": card_id} if card_id else {}), **details,
                 "접속": connection_info(request)})
     return Response(status_code=204)
 
@@ -489,33 +489,33 @@ async def event(request: Request):
 
 @app.post("/api/suggest")
 async def suggest(request: Request):
-    적힌크기 = request.headers.get("content-length")
-    if 적힌크기 and 적힌크기.isdigit() and int(적힌크기) > 상한:
+    declared_size = request.headers.get("content-length")
+    if declared_size and declared_size.isdigit() and int(declared_size) > MAX_BODY_BYTES:
         return JSONResponse(status_code=413,
                             content={"error": "글이 너무 길어요. 조금 줄여주세요."})
     raw = await request.body()
-    if len(raw) > 상한:
+    if len(raw) > MAX_BODY_BYTES:
         return JSONResponse(status_code=413,
                             content={"error": "글이 너무 길어요. 조금 줄여주세요."})
     try:
-        몸 = json.loads(raw)
-        assert isinstance(몸, dict)
+        body = json.loads(raw)
+        assert isinstance(body, dict)
     except Exception:                                        # noqa: BLE001
         return JSONResponse(status_code=400, content={"error": "본문이 JSON 이 아니다"})
 
-    sid = 몸.get("sid")
+    sid = body.get("sid")
     if not isinstance(sid, str) or not re.fullmatch(r"[A-Za-z0-9-]{1,36}", sid):
         return JSONResponse(status_code=400, content={"error": "sid 가 이상하다"})
 
-    글 = 몸.get("글")
-    if not isinstance(글, str) or not 글.strip():
+    text = body.get("글")
+    if not isinstance(text, str) or not text.strip():
         return JSONResponse(status_code=400, content={"error": "글이 비었다"})
 
-    어디 = 몸.get("어디")
-    if 어디 is not None and 어디 not in 자리:
-        return JSONResponse(status_code=400, content={"error": f"모르는 자리: {어디!r}"})
+    place = body.get("어디")
+    if place is not None and place not in ALLOWED_PLACES:
+        return JSONResponse(status_code=400, content={"error": f"모르는 자리: {place!r}"})
 
-    S.save_record("건의", {"sid": sid, "글": 글.strip(), **({"어디": 어디} if 어디 else {}),
+    S.save_record("건의", {"sid": sid, "글": text.strip(), **({"어디": place} if place else {}),
                  "접속": connection_info(request)})
     return {"받았어요": True}
 

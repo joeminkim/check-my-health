@@ -56,7 +56,7 @@ def card_statuses(d):
 
 with TestClient(api.app) as cl:
     print("[등록된 셋이 다 준비됐나]")
-    for i, m in api.모델.items():
+    for i, m in api.MODELS.items():
         chk(f"{i} 준비 완료", m["ok"], m["why"] or "")
 
     print("\n[아무 데도 안 걸리는 사람]")
@@ -162,8 +162,8 @@ with TestClient(api.app) as cl:
         chk(f"남성 {age}세는 확률이 나온다", d["cards"][2]["probability"] is not None)
 
     print("\n[모델 하나가 죽어도 나머지는 돈다]")
-    성한것 = dict(api.모델["dm"])
-    api.모델["dm"] = {**성한것, "ok": False, "why": "시험용으로 죽임", "meta": None}
+    성한것 = dict(api.MODELS["dm"])
+    api.MODELS["dm"] = {**성한것, "ok": False, "why": "시험용으로 죽임", "meta": None}
     try:
         r, d = post_cards(cl, 남자)
         chk("당뇨가 죽어도 200", r.status_code == 200, f"({r.status_code})")
@@ -175,14 +175,14 @@ with TestClient(api.app) as cl:
         # 대상인 카드가 **모두** 장애면 503 이다 — ok 가 0 이지만 전부
         # ineligible 도 아니다. 1판은 이 경우를 정하지 않았다.
         r, d = post_cards(cl, {**남자, "dyslip_dx": "있다", "dyslip_med": "안함"})
-        api.모델["uric"] = {**dict(api.모델["uric"]), "ok": False, "why": "시험", "meta": None}
+        api.MODELS["uric"] = {**dict(api.MODELS["uric"]), "ok": False, "why": "시험", "meta": None}
         r, d = post_cards(cl, {**남자, "dyslip_dx": "있다", "dyslip_med": "안함"})
         chk("대상 카드가 모두 장애 → 503", r.status_code == 503, f"({r.status_code})")
         chk("  지질은 ineligible 로 남는다", card_statuses(d)["lipid"] == "ineligible")
     finally:
-        api.모델["dm"] = 성한것
-        api.모델["uric"] = api._load_and_verify("uric_risk_v1")
-    chk("되돌린 뒤 셋 다 성하다", all(m["ok"] for m in api.모델.values()))
+        api.MODELS["dm"] = 성한것
+        api.MODELS["uric"] = api._load_and_verify("uric_risk_v1")
+    chk("되돌린 뒤 셋 다 성하다", all(m["ok"] for m in api.MODELS.values()))
 
     print("\n[옛 경로를 건드리지 않았나]")
     r = cl.post("/api/predict", json=남자)

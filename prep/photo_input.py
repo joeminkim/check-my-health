@@ -6,7 +6,7 @@ from pathlib import Path
 import numpy as np
 import onnxruntime as ort
 
-from app_input import URIC_숨김_나이
+from app_input import URIC_HIDE_AGE
 from model import AGE_CAP
 
 # 오타를 걸러내기 위한 입력 범위이며 정상 범위가 아니다.
@@ -68,7 +68,7 @@ def predict(d):
             out[k] = {"measured": d[k]}
         elif k == "hba1c" and (not d["fasted"] or d["glu"] >= 110 or d["diabetes"]):
             out[k] = {"reason": "8시간 이상 공복, 공복혈당 110 미만이며 당뇨 진단·치료 이력이 없을 때만 추정해요."}
-        elif k == "uric" and d["male"] == 0 and d["age"] >= URIC_숨김_나이:
+        elif k == "uric" and d["male"] == 0 and d["age"] >= URIC_HIDE_AGE:
             out[k] = {"reason": "이 연령대 여성에서는 모델이 고요산혈증 가능성을 실제보다 낮게 추정하는 경향이 있어, 개인별 확률을 표시하지 않아요."}
         elif k == "acr" and d["menstruating"]:
             out[k] = {"reason": "검사 당시 생리 중이면 추정하지 않아요."}

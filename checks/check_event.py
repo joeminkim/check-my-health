@@ -7,8 +7,8 @@
 이 파일의 전부다.
 
 보는 것 넷.
-  1. 화면의 관문 이름 == 서버의 `관문` 목록 (양쪽을 서로 맞댄다)
-  2. 화면의 질문 id   == 서버의 `칸` 목록
+  1. 화면의 관문 이름 == 서버의 `GATES` 목록 (양쪽을 서로 맞댄다)
+  2. 화면의 질문 id   == 서버의 `ALLOWED_FIELDS` 목록
   3. 제대로 된 일은 204 로 받고, 실제로 기록된다
   4. **목록에 없는 것·자유 입력·범위 밖 숫자는 400** — 조용히 받지 않는다
 
@@ -39,7 +39,7 @@ print("[관문 이름이 양쪽에서 같나]")
 화면관문 = set(re.findall(r'why:"([^"]+)"', GJS)) | set(
     re.findall(r'why:A\.\w+ === "[^"]*" \? "([^"]+)" : "([^"]+)"', GJS)[0]
     if re.search(r"why:A\.\w+ ===", GJS) else ())
-서버관문 = set(api.관문)
+서버관문 = set(api.GATES)
 # 양쪽을 맞대던 것을 **두 갈래로 가른다.** 한쪽은 지켜야 하고, 다른 한쪽은
 # 지금 일부러 틀려 있다.
 #
@@ -63,11 +63,11 @@ chk("관문 이름이 막는 곳마다 하나씩 있다", len(화면관문) >= �
 # ── 2. 질문 id ──────────────────────────────────────────────────────────
 print("\n[질문 id 가 양쪽에서 같나]")
 화면칸 = set(re.findall(r'id:"([a-z_0-9]+)"', QJS))
-chk("화면의 질문 id 가 서버 목록과 같다", 화면칸 == set(api.칸),
-    f"({len(api.칸)}개)" if 화면칸 == set(api.칸)
-    else f"(화면만 {sorted(화면칸 - set(api.칸))} · 서버만 {sorted(set(api.칸) - 화면칸)})")
+chk("화면의 질문 id 가 서버 목록과 같다", 화면칸 == set(api.ALLOWED_FIELDS),
+    f"({len(api.ALLOWED_FIELDS)}개)" if 화면칸 == set(api.ALLOWED_FIELDS)
+    else f"(화면만 {sorted(화면칸 - set(api.ALLOWED_FIELDS))} · 서버만 {sorted(set(api.ALLOWED_FIELDS) - 화면칸)})")
 chk("떠남 이 가리킬 수 있는 자리에 질문 전부가 들어 있다",
-    set(api.칸) <= set(api.자리), f"({len(api.자리)}곳)")
+    set(api.ALLOWED_FIELDS) <= set(api.ALLOWED_PLACES), f"({len(api.ALLOWED_PLACES)}곳)")
 
 # ── 3. 제대로 된 일은 받는다 ────────────────────────────────────────────
 print("\n[제대로 된 일]")
@@ -89,14 +89,14 @@ chk("남긴 줄에 sid·무엇이 들어 있다",
 chk("접속 정보가 같이 남는다", all("접속" in v for _, v in 남긴것))
 
 # 모든 관문 이름이 실제로 통과하나 — 목록만 같고 받지 못하면 의미가 없다
-막힘통과 = [g for g in api.관문
+막힘통과 = [g for g in api.GATES
          if c.post("/api/event", json={"sid": "s1", "무엇": "막힘", "어디": g}).status_code == 204]
-chk("관문 이름 전부가 실제로 통과한다", len(막힘통과) == len(api.관문),
-    f"({len(막힘통과)}/{len(api.관문)})")
-칸통과 = [q for q in api.칸
+chk("관문 이름 전부가 실제로 통과한다", len(막힘통과) == len(api.GATES),
+    f"({len(막힘통과)}/{len(api.GATES)})")
+칸통과 = [q for q in api.ALLOWED_FIELDS
         if c.post("/api/event", json={"sid": "s1", "무엇": "떠남", "어디": q}).status_code == 204]
-chk("질문 id 전부가 실제로 통과한다", len(칸통과) == len(api.칸),
-    f"({len(칸통과)}/{len(api.칸)})")
+chk("질문 id 전부가 실제로 통과한다", len(칸통과) == len(api.ALLOWED_FIELDS),
+    f"({len(칸통과)}/{len(api.ALLOWED_FIELDS)})")
 
 # ── 3-2. 새로 받는 세 가지 ──────────────────────────────────────────────
 print("\n[열림·마침·의향]")
@@ -111,10 +111,10 @@ print("\n[열림·마침·의향]")
 for 이름, 몸 in 좋은것:
     r = c.post("/api/event", json={"sid": "s1", **몸})
     chk(f"{이름} 을 받는다", r.status_code == 204, f"({r.status_code})")
-for v in api.의향:
+for v in api.INTENTS:
     r = c.post("/api/event", json={"sid": "s1", "무엇": "의향", "어디": v})
     chk(f"의향 '{v}' 을 받는다", r.status_code == 204, f"({r.status_code})")
-for v in api.물음:
+for v in api.RESULT_QUESTIONS:
     r = c.post("/api/event", json={"sid": "s1", "무엇": "물음", "어디": v})
     chk(f"물음 '{v}' 을 받는다", r.status_code == 204, f"({r.status_code})")
 
@@ -199,7 +199,7 @@ else:
     chk("일부만 오지 않았다 (넷 다거나 하나도 없어야)", len(온것) == 4,
         f"(온 것 {온것})")
     화면의향 = set(re.findall(r'"(받아볼생각|아니오|이미예정)"', HTML))
-    chk("화면의 의향 값이 서버 목록과 같다", 화면의향 == set(api.의향),
+    chk("화면의 의향 값이 서버 목록과 같다", 화면의향 == set(api.INTENTS),
         f"(화면 {sorted(화면의향)})")
 
 # ── 4. 목록에 없는 것은 안 받는다 ───────────────────────────────────────
