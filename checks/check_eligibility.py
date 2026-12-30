@@ -37,9 +37,9 @@ def verdict(r):
     try:
         A.check_eligible(gate_answers(r))
         return "통과"
-    except A.적용대상아님:
+    except A.NotEligibleError:
         return "적용대상아님"
-    except A.입력오류:
+    except A.InputError:
         return "입력오류"
 
 

@@ -54,24 +54,24 @@ HT_RANGE = (50.0, 250.0)
 WT_RANGE = (10.0, 400.0)
 
 
-class 거부(ValueError):
+class RejectionError(ValueError):
     """확률을 보여주지 않는다. 아래 둘 중 하나다."""
 
 
-class 입력오류(거부):
+class InputError(RejectionError):
     """답이 보기에 없거나 숫자가 아니다. **사용자에게 되묻는다.**"""
 
 
-class 적용대상아님(거부):
+class NotEligibleError(RejectionError):
     """답은 멀쩡하다. 이 사람에게 모델을 쓸 수 없다는 뜻이다.
 
     앱은 입력오류와 **다르게** 다뤄야 한다. 되묻는 것은 틀린 응답이다 —
     다시 입력해도 결과가 같고, 사용자는 자기가 뭘 잘못 적었는지 찾게 된다.
     왜 쓸 수 없는지 설명하는 화면을 보여야 한다.
 
-    둘을 형제로 둔 이유. `적용대상아님` 을 `입력오류` 의 하위로 두면 기존
-    `except 입력오류` 가 그대로 돌아 편하지만, 앱이 두 경우에 같은 화면을
-    보여주는 실수를 코드가 막지 못한다. 공통 조상 `거부` 를 두고 갈라 놓으면
+    둘을 형제로 둔 이유. `NotEligibleError` 를 `InputError` 의 하위로 두면 기존
+    `except InputError` 가 그대로 돌아 편하지만, 앱이 두 경우에 같은 화면을
+    보여주는 실수를 코드가 막지 못한다. 공통 조상 `RejectionError` 를 두고 갈라 놓으면
     **둘 중 하나를 고르지 않고는 잡을 수 없다.**
     """
 
@@ -85,9 +85,9 @@ def _pick(table, value, field):
     except TypeError:
         # 배열·딕셔너리는 해시가 안 되어 `in` 이 TypeError 를 낸다. 그대로 두면
         # 500 이 나간다 — JSON 으로 아무 형태나 들어올 수 있으므로 여기서 받는다.
-        raise 입력오류(f"{field}: 값이 글자나 숫자가 아니다 ({type(value).__name__})")
+        raise InputError(f"{field}: 값이 글자나 숫자가 아니다 ({type(value).__name__})")
     if not inside:
-        raise 입력오류(f"{field}: '{value}' 는 보기에 없다. 가능한 답 — {list(table)}")
+        raise InputError(f"{field}: '{value}' 는 보기에 없다. 가능한 답 — {list(table)}")
     return table[value]
 
 
@@ -98,19 +98,19 @@ def _positive(value, field, whole=False):
     되고, 키 True 가 1 cm 로 읽혀 체질량지수 700000 을 만든다. 오류 없이 통과한다.
     """
     if isinstance(value, bool):
-        raise 입력오류(f"{field}: 참/거짓이 아니라 숫자여야 한다 ({value!r})")
+        raise InputError(f"{field}: 참/거짓이 아니라 숫자여야 한다 ({value!r})")
     try:
         v = float(value)
     except OverflowError:
         # JSON 정수는 자리수 제한이 없다. 10**400 같은 값은 float() 가
         # OverflowError 를 내는데, ValueError 가 아니므로 전에는 500 이 나갔다.
-        raise 입력오류(f"{field}: 숫자가 너무 크다")
+        raise InputError(f"{field}: 숫자가 너무 크다")
     except (TypeError, ValueError):
-        raise 입력오류(f"{field}: 숫자가 아니다 ({value!r})")
+        raise InputError(f"{field}: 숫자가 아니다 ({value!r})")
     if not math.isfinite(v) or v <= 0:
-        raise 입력오류(f"{field}: 양의 유한한 숫자여야 한다 ({value!r})")
+        raise InputError(f"{field}: 양의 유한한 숫자여야 한다 ({value!r})")
     if whole and v != int(v):
-        raise 입력오류(f"{field}: 만 나이는 정수여야 한다 ({value!r})")
+        raise InputError(f"{field}: 만 나이는 정수여야 한다 ({value!r})")
     return v
 
 
@@ -138,7 +138,7 @@ def check_eligible(a: dict) -> None:
     나이 상한 80은 막는 조건이 아니다. 원자료가 80에서 잘려 있어 83세를 80으로
     넣는 것이고, 그 사람을 내보내지는 않는다 — D-050.
 
-    **체질량지수 범위는 여기서 보지 않는다.** 그것도 `적용대상아님` 이지만
+    **체질량지수 범위는 여기서 보지 않는다.** 그것도 `NotEligibleError` 지만
     `cohort_mask()` 의 조건이 아니라 **학습 자료가 실제로 본 범위**의 문제이고,
     보려면 키·몸무게가 필요하다. 이 함수를 네 칸(나이·성별·당뇨 진단·임신)으로
     끝내면 **대상에서 빠진 사람을 검사할 때** 그 네 칸만 만들어 넣을 수 있다
@@ -147,25 +147,25 @@ def check_eligible(a: dict) -> None:
     """
     age = _positive(a.get("age"), "나이", whole=True)
     if age < MIN_AGE:
-        raise 적용대상아님(
+        raise NotEligibleError(
             f"만 {MIN_AGE}세 이상만 쓸 수 있습니다 (적으신 나이: {age:g}세). "
             "10~18세는 혈액검사 수치는 있어도 당뇨 진단 여부를 확인할 수 없어 "
             "학습에서 제외했습니다.")
 
     dm = _pick(DM_DX, a.get("dm_dx"), "당뇨 진단")
     if dm == DM_DX["있다"]:
-        raise 적용대상아님(
+        raise NotEligibleError(
             "이미 당뇨병 진단을 받으신 분께는 쓸 수 없습니다. 이 앱은 "
             "'검사를 받아볼 만한지' 를 알려주는 것이고, 진단받은 분은 학습에서 "
             "제외했습니다. 치료 중이시라면 담당 의료진의 안내를 따르세요.")
     if dm == DM_DX["모른다"]:
-        raise 적용대상아님(
+        raise NotEligibleError(
             "당뇨병 진단을 받으셨는지 확인되지 않으면 쓸 수 없습니다. 학습에서도 "
             "진단 여부가 불명인 사람을 제외했습니다.")
 
     if _pick(SEX, a.get("sex"), "성별") == SEX["여"]:        # 남성에게는 묻지 않는다
         if _pick(PREG, a.get("pregnant"), "임신") != PREG["아니오"]:
-            raise 적용대상아님(
+            raise NotEligibleError(
                 "임신 중이시거나 임신 여부가 확인되지 않으면 쓸 수 없습니다. "
                 "임신 중에는 혈당 판정 기준이 다르고, 학습에서도 제외했습니다.")
 
@@ -183,26 +183,26 @@ def _range(value, field, lo_hi, unit):
     v = _positive(value, field)
     lo, hi = lo_hi
     if not (lo <= v <= hi):
-        raise 입력오류(f"{field}: {lo:g}~{hi:g}{unit} 사이여야 한다 ({v:g}{unit})")
+        raise InputError(f"{field}: {lo:g}~{hi:g}{unit} 사이여야 한다 ({v:g}{unit})")
     return v
 
 
 def to_model(a: dict) -> pd.DataFrame:
     """앱의 답 한 사람 → 모델 입력 11개 한 줄. 모르는 값은 NaN 으로 남긴다.
 
-    **먼저 적용 대상인지 가린다.** 대상이 아니면 `적용대상아님` 으로 멈추고
+    **먼저 적용 대상인지 가린다.** 대상이 아니면 `NotEligibleError` 로 멈추고
     입력을 만들지 않는다 — 쓸 수 없는 사람의 확률을 실수로 계산하지 못하게.
 
     옛 경로다. **동작을 바꾸지 않는다.** 카드 셋을 다루는 새 경로는 아래
-    `판정()` 이고, 변환은 둘이 `_체질량지수()`·`_입력행()` 을 함께 쓴다 —
+    `evaluate_cards()` 고, 변환은 둘이 `_checked_bmi()`·`_input_row()` 를 함께 쓴다 —
     베껴 두면 한쪽만 고쳐져 두 경로가 갈라진다.
     """
     check_eligible(a)
-    return _입력행(a, _체질량지수(a))
+    return _input_row(a, _checked_bmi(a))
 
 
-def _체질량지수(a: dict, 권고문: str | None = None) -> float:
-    """키·몸무게를 검사하고 체질량지수를 낸다. 표시 범위 밖이면 `적용대상아님`.
+def _checked_bmi(a: dict, 권고문: str | None = None) -> float:
+    """키·몸무게를 검사하고 체질량지수를 낸다. 표시 범위 밖이면 `NotEligibleError`.
 
     `권고문` 은 범위를 **넘었을 때** 덧붙일 안내다. 기본값은 당뇨 경로가 쓰던
     문장 그대로이고, 카드가 여럿인 경로는 당뇨 지침을 가리키면 안 되므로
@@ -225,7 +225,7 @@ def _체질량지수(a: dict, 권고문: str | None = None) -> float:
         # 12.4619~47.9567 이었고 그것을 바깥으로 둥글린 값이 12.4~48.0 이다.
         # 처음에 "모델이 학습한 범위" 라고 적었는데 틀렸다 — 모델은 범위를 배우지
         # 않는다. 임상 기준도 아니다. 검사 필요성은 진료지침을 가리킨다 (D-057).
-        raise 적용대상아님(
+        raise NotEligibleError(
             f"이 입력은 이 앱이 결과를 내는 범위를 벗어나 확률을 표시할 수 없습니다. "
             f"계산된 체질량지수는 {bmi:.2f} 이고, 이 앱이 결과를 내는 범위는 "
             f"{lo:.1f}~{hi:.1f} 입니다. 이 범위는 학습 표본의 관측 범위를 바깥으로 "
@@ -240,7 +240,7 @@ def _체질량지수(a: dict, 권고문: str | None = None) -> float:
     return bmi
 
 
-def _입력행(a: dict, bmi: float) -> pd.DataFrame:
+def _input_row(a: dict, bmi: float) -> pd.DataFrame:
     """답 → 모델 입력 11칸 한 줄. **게이트를 보지 않는다.**
 
     카드마다 쓰는 칸이 다르지만(지질은 9칸) 셋 다 이 11칸의 부분집합이므로
@@ -304,7 +304,7 @@ URIC_숨김_나이 = 70
 BMI_권고문 = ("검사가 필요한지는 임상 기준을 따릅니다. 의료진과 상의하세요.")
 
 
-def _게이트_dm(v: dict) -> str | None:
+def _gate_dm(v: dict) -> str | None:
     """당뇨 카드의 적용 대상 판정. 진단·치료 이력을 한 칸으로 묻는다 — 12절 ㉢."""
     if v["dm"] == DM_DX["있다"]:
         return ("이미 당뇨병 진단을 받으신 분께는 혈당 결과를 보여드릴 수 없어요. "
@@ -315,7 +315,7 @@ def _게이트_dm(v: dict) -> str | None:
     return None
 
 
-def _게이트_lipid(v: dict) -> str | None:
+def _gate_lipid(v: dict) -> str | None:
     """이상지질 카드. 진단과 약이 **정답에 들어가므로** 둘 다 막는다 (누수)."""
     if v["dys_dx"] == YESNO["있다"]:
         return ("콜레스테롤 관련 진단을 받으신 분께는 혈중 지질 결과를 "
@@ -326,7 +326,7 @@ def _게이트_lipid(v: dict) -> str | None:
     return None
 
 
-def _숨김_uric(v: dict) -> str | None:
+def _hide_uric(v: dict) -> str | None:
     """요산 확률을 계산은 하되 **보여주지 않을** 사유 코드. 없으면 None.
 
     70세 이상 여성에서 모델이 절반으로 과소예측하는 것이 세 가지 평가에서
@@ -340,7 +340,7 @@ def _숨김_uric(v: dict) -> str | None:
     return None
 
 
-def _안내_lipid(v: dict) -> str | None:
+def _notice_lipid(v: dict) -> str | None:
     """당뇨 **진단**을 받은 사람의 지질 카드에 붙는 안내 — 계약 4절.
 
     **코드만 보낸다. 글자는 화면이 가진다.** 서버에도 글자가 생기면 대본·화면·
@@ -352,19 +352,19 @@ def _안내_lipid(v: dict) -> str | None:
 
 
 카드 = (
-    {"id": "dm",    "라벨": "혈당",      "게이트": _게이트_dm,
+    {"id": "dm",    "라벨": "혈당",      "게이트": _gate_dm,
      "입력": ELEVEN,     "onnx": "dm_risk_v1",    "숨김": None,       "안내": None},
-    {"id": "lipid", "라벨": "혈중 지질", "게이트": _게이트_lipid,
-     "입력": LIPID_입력, "onnx": "lipid_risk_v1", "숨김": None,       "안내": _안내_lipid},
+    {"id": "lipid", "라벨": "혈중 지질", "게이트": _gate_lipid,
+     "입력": LIPID_입력, "onnx": "lipid_risk_v1", "숨김": None,       "안내": _notice_lipid},
     {"id": "uric",  "라벨": "요산",      "게이트": None,
-     "입력": ELEVEN,     "onnx": "uric_risk_v1",  "숨김": _숨김_uric, "안내": None},
+     "입력": ELEVEN,     "onnx": "uric_risk_v1",  "숨김": _hide_uric, "안내": None},
 )
 # 순서는 후보 순위다 — 계약 12절 ㉡. **확률 크기로 정렬하지 않는다.**
 # 비타민D(3위)가 오면 지질과 요산 **사이**에 들어간다. 맨 뒤가 아니다.
 
 
-def _읽기(a: dict) -> dict:
-    """게이트가 보는 답을 한 번만 읽어 둔다. 보기 밖이면 `입력오류`(전역 400)."""
+def _read_answers(a: dict) -> dict:
+    """게이트가 보는 답을 한 번만 읽어 둔다. 보기 밖이면 `InputError`(전역 400)."""
     return {
         "age":     _positive(a.get("age"), "나이", whole=True),
         "sex":     _pick(SEX, a.get("sex"), "성별"),
@@ -378,7 +378,7 @@ def _읽기(a: dict) -> dict:
     }
 
 
-def _공통검증(v: dict, a: dict) -> str | None:
+def _check_common(v: dict, a: dict) -> str | None:
     """셋 모두를 막는 조건. 체질량지수는 변환 때 본다 (키·몸무게가 필요하므로)."""
     if v["age"] < MIN_AGE:
         return (f"만 {MIN_AGE}세 이상만 쓸 수 있어요 (적으신 나이: {v['age']:g}세). "
@@ -390,7 +390,7 @@ def _공통검증(v: dict, a: dict) -> str | None:
     return None
 
 
-def 판정(a: dict) -> dict:
+def evaluate_cards(a: dict) -> dict:
     """답 한 사람 → 카드별 상태와 모델 입력. **확률은 계산하지 않는다.**
 
     ONNX 를 읽고 예측하는 것은 API 의 일이다 — 이 모듈은 선언과 판정만 한다.
@@ -419,11 +419,11 @@ def 판정(a: dict) -> dict:
     카드 상태는 `ok` · `ineligible` · `uncomputable` 셋이다. `unavailable`
     (모델 파일을 못 읽음)은 API 가 붙인다.
 
-    `입력오류` 는 올려 보낸다 — 카드별로 가르지 않고 요청 전체를 거절한다.
+    `InputError` 는 올려 보낸다 — 카드별로 가르지 않고 요청 전체를 거절한다.
     """
-    v = _읽기(a)
+    v = _read_answers(a)
 
-    막힘 = _공통검증(v, a)
+    막힘 = _check_common(v, a)
     if 막힘:
         return {"상태": "ineligible", "사유": 막힘,
                 "카드": [{"id": c["id"], "라벨": c["라벨"], "상태": "ineligible",
@@ -439,8 +439,8 @@ def 판정(a: dict) -> dict:
                         for c in 카드]}
 
     try:
-        행 = _입력행(a, _체질량지수(a, 권고문=BMI_권고문))
-    except 적용대상아님 as e:                       # 체질량지수 — 공통 조건이다
+        행 = _input_row(a, _checked_bmi(a, 권고문=BMI_권고문))
+    except NotEligibleError as e:                       # 체질량지수 — 공통 조건이다
         return {"상태": "ineligible", "사유": str(e),
                 "카드": [{"id": c["id"], "라벨": c["라벨"], "상태": "ineligible",
                          "사유": str(e), "입력": None, "숨김": None} for c in 카드]}
@@ -494,10 +494,10 @@ if __name__ == "__main__":
     for age, want in [(79, 79.0), (80, 80.0), (83, 80.0), (120, 80.0)]:
         got = float(to_model({**보통, "age": age}).age.iloc[0])
         chk(f"{age}세 → {want:g}", got == want, f"(실제 {got:g})")
-    for age, kind in [(18, 적용대상아님), (0, 입력오류), (-5, 입력오류)]:
+    for age, kind in [(18, NotEligibleError), (0, InputError), (-5, InputError)]:
         try:
             to_model({**보통, "age": age}); chk(f"{age}세는 막는다", False)
-        except 거부 as e:
+        except RejectionError as e:
             chk(f"{age}세는 막는다", isinstance(e, kind), f"({type(e).__name__})")
 
     print("\n[적용 대상 게이트 — cohort_mask() 의 사람 조건 셋]")
@@ -511,9 +511,9 @@ if __name__ == "__main__":
     for why, a in 막아야:
         try:
             to_model(a); chk(f"{why} 를 막는다", False)
-        except 적용대상아님:
+        except NotEligibleError:
             chk(f"{why} 를 막는다", True)
-        except 입력오류:
+        except InputError:
             chk(f"{why} 를 막는다", False, "(입력오류로 잡혔다 — 되묻는 화면이 나온다)")
 
     받아야 = [("여성·임신 아님", 여자),
@@ -522,7 +522,7 @@ if __name__ == "__main__":
         try:
             x = to_model(a)
             chk(f"{why} 은 통과", list(x.columns) == ELEVEN)
-        except 거부 as e:
+        except RejectionError as e:
             chk(f"{why} 은 통과", False, f"({type(e).__name__}: {e})")
 
     chk("남성에게 pregnant 가 없어도 된다", "pregnant" not in 보통)
@@ -530,9 +530,9 @@ if __name__ == "__main__":
         a = {**여자, field: val}
         try:
             to_model(a); chk(f"{field}='{val}' 은 입력오류", False)
-        except 적용대상아님:
+        except NotEligibleError:
             chk(f"{field}='{val}' 은 입력오류", False, "(적용대상아님으로 잡혔다)")
-        except 입력오류:
+        except InputError:
             chk(f"{field}='{val}' 은 입력오류", True)
 
     print("\n[키·몸무게 — 막아야 하는 것]")
@@ -543,7 +543,7 @@ if __name__ == "__main__":
         try:
             to_model({**보통, "height_cm": ht, "weight_kg": wt})
             chk(f"{why} 를 막는다", False, "← 통과했다")
-        except 입력오류:
+        except InputError:
             chk(f"{why} 를 막는다", True)
 
     print("\n[키·몸무게 — 받아야 하는 것]")
@@ -555,11 +555,11 @@ if __name__ == "__main__":
     for age, keep in [(52, True), (52.0, True), (52.5, False), (80.5, False)]:
         try:
             to_model({**보통, "age": age}); chk(f"{age} → {'받는다' if keep else '막는다'}", keep)
-        except 입력오류:
+        except InputError:
             chk(f"{age} → {'받는다' if keep else '막는다'}", not keep)
     try:
         to_model({**보통, "age": True}); chk("나이 True 를 막는다", False)
-    except 입력오류:
+    except InputError:
         chk("나이 True 를 막는다", True)
 
     print("\n[건너뛰기]")
@@ -589,7 +589,7 @@ if __name__ == "__main__":
     for field, val in [("sex", "남자"), ("drink_freq", "매일"), ("dm_family", "아마도")]:
         try:
             to_model({**보통, field: val}); chk(f"{field}='{val}' 을 막는다", False)
-        except 입력오류:
+        except InputError:
             chk(f"{field}='{val}' 을 막는다", True)
 
     # ══ v2 · 카드 셋 ═════════════════════════════════════════════════════
@@ -605,95 +605,95 @@ if __name__ == "__main__":
     import model_lipid as ML
     chk("지질 입력이 학습과 같은 9칸", LIPID_입력 == ML.NINE)
 
-    def 상태(r):
+    def card_statuses(r):
         return {c["id"]: c["상태"] for c in r["카드"]}
 
     print("\n[v2 판정]")
-    r = 판정(보통)
+    r = evaluate_cards(보통)
     chk("아무 데도 안 걸리면 셋 다 ok",
-        r["상태"] == "ok" and 상태(r) == {"dm": "ok", "lipid": "ok", "uric": "ok"})
+        r["상태"] == "ok" and card_statuses(r) == {"dm": "ok", "lipid": "ok", "uric": "ok"})
     chk("ok 카드마다 자기 칸 수만큼 입력이 온다",
         [len(c["입력"].columns) for c in r["카드"]] == [11, 9, 11])
     chk("지질 입력에 dyslip_ 가 없다",
         not [k for k in r["카드"][1]["입력"].columns if k.startswith("dyslip")])
 
-    r = 판정({**보통, "dm_dx": "있다"})
+    r = evaluate_cards({**보통, "dm_dx": "있다"})
     chk("당뇨 진단 → 당뇨만 막힌다",
-        r["상태"] == "ok" and 상태(r) == {"dm": "ineligible", "lipid": "ok", "uric": "ok"})
+        r["상태"] == "ok" and card_statuses(r) == {"dm": "ineligible", "lipid": "ok", "uric": "ok"})
 
-    r = 판정({**보통, "dm_dx": "모른다"})
+    r = evaluate_cards({**보통, "dm_dx": "모른다"})
     chk("당뇨 진단 모름 → 당뇨만 막힌다",
-        r["상태"] == "ok" and 상태(r)["dm"] == "ineligible" and 상태(r)["uric"] == "ok")
+        r["상태"] == "ok" and card_statuses(r)["dm"] == "ineligible" and card_statuses(r)["uric"] == "ok")
 
-    r = 판정({**보통, "dyslip_dx": "있다", "dyslip_med": "안함"})
+    r = evaluate_cards({**보통, "dyslip_dx": "있다", "dyslip_med": "안함"})
     chk("이상지질 진단 → 지질만 막힌다",
-        상태(r) == {"dm": "ok", "lipid": "ineligible", "uric": "ok"})
+        card_statuses(r) == {"dm": "ok", "lipid": "ineligible", "uric": "ok"})
     chk("막힌 지질도 당뇨·요산의 입력은 산다",
         r["카드"][0]["입력"] is not None and r["카드"][2]["입력"] is not None)
 
-    r = 판정({**보통, "dyslip_dx": "있다", "dyslip_med": "복용"})
-    chk("약을 드셔도 지질만 막힌다", 상태(r)["lipid"] == "ineligible")
+    r = evaluate_cards({**보통, "dyslip_dx": "있다", "dyslip_med": "복용"})
+    chk("약을 드셔도 지질만 막힌다", card_statuses(r)["lipid"] == "ineligible")
 
-    r = 판정({**보통, "dm_dx": "있다", "dyslip_dx": "있다", "dyslip_med": "안함"})
+    r = evaluate_cards({**보통, "dm_dx": "있다", "dyslip_dx": "있다", "dyslip_med": "안함"})
     chk("둘이 막혀도 요산은 나온다",
-        r["상태"] == "ok" and 상태(r)["uric"] == "ok")
+        r["상태"] == "ok" and card_statuses(r)["uric"] == "ok")
 
-    r = 판정({**보통, "dm_dx": "있다", "dyslip_dx": "있다", "dyslip_med": "안함",
+    r = evaluate_cards({**보통, "dm_dx": "있다", "dyslip_dx": "있다", "dyslip_med": "안함",
              "age": 18})
     chk("19세 미만은 셋 다 막고 사유가 하나다",
         r["상태"] == "ineligible" and r["사유"] and
-        set(상태(r).values()) == {"ineligible"})
+        set(card_statuses(r).values()) == {"ineligible"})
 
-    r = 판정({**여자, "pregnant": "예"})
+    r = evaluate_cards({**여자, "pregnant": "예"})
     chk("임신은 셋 다 막는다",
-        r["상태"] == "ineligible" and set(상태(r).values()) == {"ineligible"})
+        r["상태"] == "ineligible" and set(card_statuses(r).values()) == {"ineligible"})
 
-    r = 판정({**보통, "height_cm": 172.0, "weight_kg": 260.0})
+    r = evaluate_cards({**보통, "height_cm": 172.0, "weight_kg": 260.0})
     chk("체질량지수 밖은 셋 다 막는다",
-        r["상태"] == "ineligible" and set(상태(r).values()) == {"ineligible"})
+        r["상태"] == "ineligible" and set(card_statuses(r).values()) == {"ineligible"})
     chk("그 사유에 당뇨 지침을 가리키지 않는다",
         "대한당뇨병학회" not in (r["사유"] or ""))
 
     print("\n[v2 요산 확률 숨김]")
     for age, 여부 in [(69, False), (70, True), (80, True)]:
-        r = 판정({**여자, "age": age})
+        r = evaluate_cards({**여자, "age": age})
         숨김 = r["카드"][2]["숨김"]
         chk(f"여성 {age}세 → {'숨긴다' if 여부 else '보여준다'}",
             bool(숨김) == 여부)
-        chk(f"  여성 {age}세도 입력·상태는 그대로", 상태(r)["uric"] == "ok" and
+        chk(f"  여성 {age}세도 입력·상태는 그대로", card_statuses(r)["uric"] == "ok" and
             r["카드"][2]["입력"] is not None)
     for age in (70, 80):
-        r = 판정({**보통, "age": age})
+        r = evaluate_cards({**보통, "age": age})
         chk(f"남성 {age}세는 숨기지 않는다", r["카드"][2]["숨김"] is None)
-    r = 판정({**여자, "age": 75})
+    r = evaluate_cards({**여자, "age": 75})
     chk("숨겨도 당뇨·지질 카드는 영향 없다",
         r["카드"][0]["숨김"] is None and r["카드"][1]["숨김"] is None)
 
     print("\n[v2 안내 — 당뇨 진단자의 지질 카드]")
-    r = 판정({**보통, "dm_dx": "있다"})
+    r = evaluate_cards({**보통, "dm_dx": "있다"})
     chk("당뇨 진단이면 지질 카드에 안내가 붙는다",
         r["카드"][1].get("안내") == "dm_annual_lipid")
-    chk("  그 사람의 당뇨 카드는 막힌다", 상태(r)["dm"] == "ineligible")
+    chk("  그 사람의 당뇨 카드는 막힌다", card_statuses(r)["dm"] == "ineligible")
     chk("  막힌 당뇨 카드에는 안내가 없다", r["카드"][0].get("안내") is None)
     chk("  요산 카드에도 안내는 없다", r["카드"][2].get("안내") is None)
     chk("안내는 글자가 아니라 코드다",
         all("요" not in (c.get("안내") or "") for c in r["카드"]),
         "글자가 서버에 생기면 대본·화면과 세 군데가 된다")
     for 답, 왜 in [("없다", "진단 없음"), ("모른다", "진단 모름")]:
-        r = 판정({**보통, "dm_dx": 답})
+        r = evaluate_cards({**보통, "dm_dx": 답})
         chk(f"{왜}이면 지질 카드에 안내가 없다", r["카드"][1].get("안내") is None)
-    r = 판정({**보통, "dm_dx": "있다", "dyslip_dx": "있다", "dyslip_med": "복용"})
+    r = evaluate_cards({**보통, "dm_dx": "있다", "dyslip_dx": "있다", "dyslip_med": "복용"})
     chk("지질 카드가 막히면 안내도 붙지 않는다",
-        상태(r)["lipid"] == "ineligible" and r["카드"][1].get("안내") is None,
+        card_statuses(r)["lipid"] == "ineligible" and r["카드"][1].get("안내") is None,
         "보여주지 않기로 한 것을 권하는 말이 된다")
 
     print("\n[v2 전역 400 — 카드별로 가르지 않는다]")
     for field, val in [("sex", "남자"), ("dm_dx", "글쎄"), ("dyslip_dx", "모른다"),
                        ("dyslip_med", "모른다"), ("age", "쉰둘")]:
         try:
-            판정({**보통, "dyslip_dx": "있다", field: val})
+            evaluate_cards({**보통, "dyslip_dx": "있다", field: val})
             chk(f"{field}='{val}' 은 요청 전체를 거절", False)
-        except 입력오류:
+        except InputError:
             chk(f"{field}='{val}' 은 요청 전체를 거절", True)
 
     print("\n[v2 가 옛 경로를 건드리지 않았나]")
@@ -701,7 +701,7 @@ if __name__ == "__main__":
     try:
         to_model({**보통, "dyslip_dx": "있다", "dyslip_med": "안함"})
         chk("옛 경로는 이상지질 진단을 막지 않는다", True)
-    except 거부:
+    except RejectionError:
         chk("옛 경로는 이상지질 진단을 막지 않는다", False)
 
     print(f"\n{ok}/{ok + bad} 통과")

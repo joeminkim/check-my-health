@@ -68,7 +68,7 @@ STATE: dict = {"ready": False, "why": "아직 시작하지 않았다", "meta": N
 모델: dict = {}         # 카드 id → {"ok", "why", "meta", "onnx", "ms"}
 
 
-def _검산(이름: str) -> dict:
+def _load_and_verify(이름: str) -> dict:
     """모델 하나를 올리고 **검산한다.** 통과하기 전에는 준비 완료라고 하지 않는다.
 
     검사하는 것은 "정해진 입력 여섯 줄에서 저장 당시와 같은 확률이 나오는가" 다.
@@ -77,7 +77,7 @@ def _검산(이름: str) -> dict:
     """
     t0 = time.perf_counter()
     onnx = ROOT / "models" / f"{이름}.onnx"
-    def 끝(**kw):
+    def _load_result(**kw):
         return {"onnx": onnx, "ms": round((time.perf_counter() - t0) * 1000, 1), **kw}
     try:
         meta = M.load_meta(이름)
@@ -96,9 +96,9 @@ def _검산(이름: str) -> dict:
         off = M.verify_probabilities(
             M.onnx_predict(onnx, pd.DataFrame(rows), cols),
             meta["검산용 기대 확률"], n, TOL, f"{이름} 시작 검산")
-        return 끝(ok=True, why=None, meta=meta, off=off)
+        return _load_result(ok=True, why=None, meta=meta, off=off)
     except Exception as e:                                   # noqa: BLE001
-        return 끝(ok=False, why=f"{type(e).__name__}: {e}", meta=None, off=None)
+        return _load_result(ok=False, why=f"{type(e).__name__}: {e}", meta=None, off=None)
 
 
 def _warm() -> None:
@@ -109,7 +109,7 @@ def _warm() -> None:
     새 경로(`/api/cards`)는 200 에 지질 카드만 담아 돌려준다.
     """
     for c in A.카드:
-        모델[c["id"]] = r = _검산(c["onnx"])
+        모델[c["id"]] = r = _load_and_verify(c["onnx"])
         if r["ok"]:
             log.info("%s 준비 완료 %sms · 검산 최대 차이 %.2e", c["id"], r["ms"], r["off"])
         else:
@@ -128,7 +128,7 @@ app = FastAPI(title="당뇨 위험 예측", lifespan=lifespan)
 
 
 @app.middleware("http")
-async def 시간만_남긴다(request: Request, call_next):
+async def log_timing_only(request: Request, call_next):
     """**본문을 읽지 않는다.** 상태 코드와 걸린 시간만 남긴다."""
     t0 = time.perf_counter()
     r = await call_next(request)
@@ -148,7 +148,7 @@ async def 시간만_남긴다(request: Request, call_next):
           "x-vercel-id")                    # 어느 지역에서 돌았나
 
 
-def 접속정보(request: Request) -> dict:
+def connection_info(request: Request) -> dict:
     """IP 와 위치·기기 정보. **사용자 결정으로 전부 담는다.**
 
     IP 는 쉼표로 여러 개가 올 수 있다 (프록시를 거치면). 맨 앞이 실제 접속자다.
@@ -180,7 +180,7 @@ def 접속정보(request: Request) -> dict:
 상한 = 4096            # 설문 15칸은 실제로 300바이트쯤이다. 넉넉히 열 배 넘게 둔다
 
 
-async def 본문(request: Request):
+async def read_body(request: Request):
     """크기를 **읽기 전에** 막고, 그다음 JSON 으로 푼다.
 
     `request.json()` 을 먼저 부르면 그 시점에 본문을 전부 메모리에 올린다 —
@@ -231,7 +231,7 @@ async def predict(request: Request):
     if not STATE["ready"]:
         return JSONResponse(status_code=503, content={"error": "모델이 준비되지 않았다",
                                           "why": STATE["why"]})
-    answers, 틀림 = await 본문(request)
+    answers, 틀림 = await read_body(request)
     if 틀림:
         return 틀림
 
@@ -247,17 +247,17 @@ async def predict(request: Request):
     버린수 = len(answers) - len(적음) - (1 if "sid" in answers else 0)
     if 버린수 > 0:
         적음["버린칸수"] = 버린수            # 내용은 안 남긴다. 수만 남긴다
-    접속 = 접속정보(request)
+    접속 = connection_info(request)
 
     try:
         row = A.to_model(answers)
-    except A.적용대상아님 as e:
+    except A.NotEligibleError as e:
         # **확률을 넣지 않는다.** 되묻는 화면이 아니라 설명하는 화면을 보여야 한다.
-        S.기록("답", {"sid": sid, "결과": "적용대상아님", "이유": str(e), "답": 적음, "접속": 접속})
+        S.save_record("답", {"sid": sid, "결과": "적용대상아님", "이유": str(e), "답": 적음, "접속": 접속})
         return JSONResponse(status_code=422, content={"eligible": False, "reason": str(e),
                                           **_version()})
-    except A.입력오류 as e:
-        S.기록("답", {"sid": sid, "결과": "입력오류", "이유": str(e), "답": 적음, "접속": 접속})
+    except A.InputError as e:
+        S.save_record("답", {"sid": sid, "결과": "입력오류", "이유": str(e), "답": 적음, "접속": 접속})
         return JSONResponse(status_code=400, content={"error": str(e)})
 
     p = float(M.onnx_predict(ONNX, row, STATE["meta"]["입력"])[0])
@@ -265,7 +265,7 @@ async def predict(request: Request):
     # 나중에 보려면 변환을 다시 돌려야 하고, 그때 변환 코드가 바뀌어 있으면 그 사람이
     # 받은 숫자를 재현할 수 없다. NaN 은 JSON 에 넣을 수 없어 None 으로 바꾼다.
     들어간값 = {k: (None if pd.isna(v) else float(v)) for k, v in row.iloc[0].items()}
-    S.기록("답", {"sid": sid, "결과": "확률", "확률": round(p, 6),
+    S.save_record("답", {"sid": sid, "결과": "확률", "확률": round(p, 6),
                 "답": 적음, "입력": 들어간값,
                 "모델": STATE["meta"].get("name"), "모델날짜": STATE["meta"].get("만든 날"),
                 "접속": 접속})
@@ -290,7 +290,7 @@ async def cards(request: Request):
         전부 ineligible 이면             422
         그 밖에 ok 가 0 이면             503    (대상인 카드가 모두 장애)
     """
-    answers, 틀림 = await 본문(request)
+    answers, 틀림 = await read_body(request)
     if 틀림:
         return 틀림
 
@@ -299,20 +299,20 @@ async def cards(request: Request):
     버린수 = len(answers) - len(적음) - (1 if "sid" in answers else 0)
     if 버린수 > 0:
         적음["버린칸수"] = 버린수            # 내용은 안 남긴다. 수만 남긴다
-    접속 = 접속정보(request)
+    접속 = connection_info(request)
 
-    def 남기고(코드, 몸, 결과):
-        S.기록("답", {"sid": sid, "schema": 2, "결과": 결과, "답": 적음,
+    def record_and_respond(코드, 몸, 결과):
+        S.save_record("답", {"sid": sid, "schema": 2, "결과": 결과, "답": 적음,
                     "카드": 몸.get("cards"), "이유": 몸.get("reason"),
                     "접속": 접속})
         return JSONResponse(status_code=코드, content=몸,
                             headers={"Cache-Control": "no-store"})
 
     try:
-        판 = A.판정(answers)
-    except A.입력오류 as e:
+        판 = A.evaluate_cards(answers)
+    except A.InputError as e:
         # **카드별로 가르지 않는다.** 보기에 없는 값은 요청 전체의 문제다.
-        S.기록("답", {"sid": sid, "schema": 2, "결과": "입력오류", "이유": str(e),
+        S.save_record("답", {"sid": sid, "schema": 2, "결과": "입력오류", "이유": str(e),
                     "답": 적음, "접속": 접속})
         return JSONResponse(status_code=400, content={"error": str(e)})
 
@@ -353,13 +353,13 @@ async def cards(request: Request):
 
     상태들 = [c["status"] for c in 나갈것]
     if "ok" in 상태들:
-        S.기록("답", {"sid": sid, "schema": 2, "결과": "확률", "답": 적음,
+        S.save_record("답", {"sid": sid, "schema": 2, "결과": "확률", "답": 적음,
                     "카드": 기록용, "접속": 접속})
         return JSONResponse(content=몸, headers={"Cache-Control": "no-store"})
     if set(상태들) == {"ineligible"}:
         몸["reason"] = 판["사유"]            # 공통으로 막혔으면 하나, 아니면 None
-        return 남기고(422, 몸, "적용대상아님")
-    return 남기고(503, 몸, "모델없음")
+        return record_and_respond(422, 몸, "적용대상아님")
+    return record_and_respond(503, 몸, "모델없음")
 
 
 # ── 어디서 그만뒀나 ──────────────────────────────────────────────────────
@@ -389,7 +389,7 @@ async def event(request: Request):
     목록에 없는 것을 400 으로 되돌리는 이유: 조용히 받아주면 화면 쪽 오타를
     영원히 모른 채 **빈 통계를 모으게** 된다. 검산이 실패할 수 있어야 한다.
     """
-    몸, 틀림 = await 본문(request)
+    몸, 틀림 = await read_body(request)
     if 틀림:
         return 틀림
 
@@ -460,9 +460,9 @@ async def event(request: Request):
             return JSONResponse(status_code=400, content={"error": "유입 이 이상하다"})
         셈["유입"] = {k: str(v)[:200] for k, v in u.items() if v}
 
-    S.기록("일", {"sid": sid, "무엇": 무엇, **({"어디": 어디} if 어디 else {}),
+    S.save_record("일", {"sid": sid, "무엇": 무엇, **({"어디": 어디} if 어디 else {}),
                 **({"card_id": 카드} if 카드 else {}), **셈,
-                "접속": 접속정보(request)})
+                "접속": connection_info(request)})
     return Response(status_code=204)
 
 # ── 건의 ────────────────────────────────────────────────────────────────
@@ -515,8 +515,8 @@ async def suggest(request: Request):
     if 어디 is not None and 어디 not in 자리:
         return JSONResponse(status_code=400, content={"error": f"모르는 자리: {어디!r}"})
 
-    S.기록("건의", {"sid": sid, "글": 글.strip(), **({"어디": 어디} if 어디 else {}),
-                 "접속": 접속정보(request)})
+    S.save_record("건의", {"sid": sid, "글": 글.strip(), **({"어디": 어디} if 어디 else {}),
+                 "접속": connection_info(request)})
     return {"받았어요": True}
 
 
@@ -528,7 +528,7 @@ def photo_fields():
 
 @app.post("/api/photo/predict")
 async def photo_predict(request: Request):
-    data, error = await 본문(request)
+    data, error = await read_body(request)
     if error:
         return error
     try:

@@ -27,21 +27,21 @@ def chk(label, cond, note=""):
 # ── 배포에 없는 것을 막는다. import 보다 먼저 걸어야 한다 ────────────────
 막을것 = {"sklearn", "scipy", "joblib", "data"}
 
-def 막나(name: str) -> bool:
+def is_blocked(name: str) -> bool:
     # `prep/data.py` 는 `data` 로도 `prep.data` 로도 import 된다. 앞 이름만 보면
     # 두 번째 길을 놓친다.
     return name.split(".")[0] in 막을것 or name.startswith("prep.data")
 
-class 차단(importlib.abc.MetaPathFinder):
+class ImportBlocker(importlib.abc.MetaPathFinder):
     def find_spec(self, name, path=None, target=None):
-        if 막나(name):
+        if is_blocked(name):
             raise ImportError(f"배포 환경에 없는 모듈이다: {name} "
                               f"(pyproject.toml 의존성에 없다)")
         return None
 
-sys.meta_path.insert(0, 차단())
+sys.meta_path.insert(0, ImportBlocker())
 for m in list(sys.modules):
-    if 막나(m):
+    if is_blocked(m):
         del sys.modules[m]
 
 print("[배포 번들만으로 돈다]")
@@ -73,7 +73,7 @@ except ImportError as e:
 
 # 아래 HTTP 검사는 예측 요청을 보낸다. 저장을 가로채지 않으면 운영 열쇠가 걸린
 # 셸에서 시험 줄이 Upstash 에 남는다 (없으면 data/log 에).
-api.S.기록 = lambda 종류, 내용: "시험"
+api.S.save_record = lambda 종류, 내용: "시험"
 
 정상 = dict(age=52, sex="남", height_cm=172.0, weight_kg=78.0, dm_dx="없다",
             dm_family="없다", smoked_ever="있다", smoking_now="매일",
@@ -97,8 +97,8 @@ cols = M.load_meta()["입력"]
 확률 = float(M.onnx_predict(api.ONNX, A.to_model(정상), cols)[0])
 chk("합성 입력의 확률이 0~1", 0 < 확률 < 1, f"({확률:.6f})")
 
-for why, 답, 기대 in [("적용 대상 아님", {**정상, "dm_dx": "있다"}, A.적용대상아님),
-                      ("입력 오류",      {**정상, "drink_freq": "매일"}, A.입력오류)]:
+for why, 답, 기대 in [("적용 대상 아님", {**정상, "dm_dx": "있다"}, A.NotEligibleError),
+                      ("입력 오류",      {**정상, "drink_freq": "매일"}, A.InputError)]:
     try:
         A.to_model(답)
         chk(f"{why} 를 막는다", False, "통과시켰다")

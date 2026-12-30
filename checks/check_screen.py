@@ -88,7 +88,7 @@ for qid in ("age", "height_cm", "weight_kg"):
 
 # ── ③ 화면이 보낼 수 있는 모든 답을 파이썬에 실제로 넣어 본다 ───────
 # 이름을 맞춰 보는 대신 **돌려 본다.** 보기 글자가 하나라도 어긋나면
-# `입력오류` 가 난다 — 그게 이 검산이 잡으려는 것이다. `적용대상아님` 은
+# `InputError` 가 난다 — 그게 이 검산이 잡으려는 것이다. `NotEligibleError` 는
 # 정상이다 (당뇨 진단 "있다" 처럼 일부러 막는 답이 있다).
 밑 = dict(age=52, sex="남", height_cm=172.0, weight_kg=78.0, dm_dx="없다",
           dm_family="없다", smoked_ever="있다", smoking_now="매일",
@@ -101,9 +101,9 @@ for qid, table in VOCAB.items():
         보낸수 += 1
         try:
             AI.to_model({**밑, qid: 보기})
-        except AI.적용대상아님:
+        except AI.NotEligibleError:
             pass                                   # 일부러 막는 답
-        except AI.입력오류 as e:
+        except AI.InputError as e:
             chk(f"{qid} = {보기} 를 파이썬이 받는다", False, str(e))
         except Exception as e:                     # noqa: BLE001
             chk(f"{qid} = {보기} 에서 뜻밖의 오류", False, f"{type(e).__name__}: {e}")
@@ -147,7 +147,7 @@ try:
     AI.to_model({k: v for k, v in {**남, "smoked_ever": "모른다"}.items()
                  if k != "smoking_now"})
     chk("흡연 모름에서 칸을 빼면 파이썬이 막는다", False, "안 막혔다 — payload() 가 필요 없어졌나")
-except AI.입력오류:
+except AI.InputError:
     chk("흡연 모름에서 칸을 빼면 파이썬이 막는다", True)
 chk("화면이 흡연 모름에 값을 채워 넣는다",
     'A.smoked_ever === "모른다") p.smoking_now = "모른다"' in HTML)
@@ -193,14 +193,14 @@ for 박힌 in ('"두 가지 기준', '"네 가지 기준', "아래 두 가지", 
     chk(f"개수를 문구에 박지 않았다 ({박힌})", 박힌 not in HTML)
 
 # 안내는 서버가 **코드**로 보낸다. 화면의 번역표와 서버 코드가 맞아야 한다.
-안내서버 = {AI._안내_lipid({"dm": AI.DM_DX["있다"]})}
+안내서버 = {AI._notice_lipid({"dm": AI.DM_DX["있다"]})}
 안내화면 = set(re.findall(r"^  (\w+):", HTML.split("const 안내글 = {")[1]
                         .split("\n};")[0], re.M))
 chk("안내 코드가 서버와 같다", 안내화면 == 안내서버, f"화면 {안내화면} · 서버 {안내서버}")
 
 # 70세 이상 여성 요산 카드의 자리를 채웠다 (㉥ ①, 2026-12-20). 서버는 **코드**만
 # 보내고 글자는 화면의 `숨김글` 이 가진다 — 계약 4절.
-숨김서버 = {AI._숨김_uric({"sex": AI.SEX["여"], "age": AI.URIC_숨김_나이})}
+숨김서버 = {AI._hide_uric({"sex": AI.SEX["여"], "age": AI.URIC_숨김_나이})}
 숨김화면 = set(re.findall(r"^  (\w+):", HTML.split("const 숨김글 = {")[1]
                         .split("\n};")[0], re.M))
 chk("숨김 코드가 서버와 같다", 숨김화면 == 숨김서버, f"화면 {숨김화면} · 서버 {숨김서버}")

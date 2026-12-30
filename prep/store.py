@@ -33,7 +33,7 @@ ROOT = Path(__file__).resolve().parent.parent
 보낼시간 = 2.0                                  # 초. 저장이 느려도 응답을 붙잡지 않는다
 
 
-def _업스태시(열쇠: str, 줄: str) -> bool:
+def _push_upstash(열쇠: str, 줄: str) -> bool:
     url = os.environ.get("KV_REST_API_URL") or os.environ.get("UPSTASH_REDIS_REST_URL")
     tok = os.environ.get("KV_REST_API_TOKEN") or os.environ.get("UPSTASH_REDIS_REST_TOKEN")
     if not (url and tok):
@@ -50,7 +50,7 @@ def _업스태시(열쇠: str, 줄: str) -> bool:
         return False                            # 저장 실패가 예측을 막지 않는다
 
 
-def _파일(열쇠: str, 줄: str) -> bool:
+def _append_file(열쇠: str, 줄: str) -> bool:
     try:
         파일자리.mkdir(parents=True, exist_ok=True)
         with (파일자리 / f"{열쇠}.jsonl").open("a", encoding="utf-8") as f:
@@ -60,16 +60,16 @@ def _파일(열쇠: str, 줄: str) -> bool:
         return False                            # Vercel 은 읽기전용이라 여기로 온다
 
 
-def 기록(종류: str, 내용: dict) -> str:
+def save_record(종류: str, 내용: dict) -> str:
     """한 줄 남긴다. 돌려주는 값은 **어디에 남겼는지** — upstash · file · log.
 
     실패해도 예외를 내지 않는다. 저장이 안 되는 것보다 예측이 멈추는 것이 나쁘다.
     """
     줄 = json.dumps({"때": time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime()),
                      "종류": 종류, **내용}, ensure_ascii=False, separators=(",", ":"))
-    if _업스태시(종류, 줄):
+    if _push_upstash(종류, 줄):
         return "upstash"
-    if _파일(종류, 줄):
+    if _append_file(종류, 줄):
         return "file"
     # 마지막 수단. **내용은 버리고 실패한 사실만 찍는다.**
     #
@@ -81,7 +81,7 @@ def 기록(종류: str, 내용: dict) -> str:
     return "log"
 
 
-def 읽기(종류: str, 몇개: int = 50) -> list[dict]:
+def read_records(종류: str, 몇개: int = 50) -> list[dict]:
     """최근 것부터 꺼낸다. Upstash 가 있으면 거기서, 없으면 파일에서.
 
     `몇개=-1` 이면 전부. 내보낼 때 쓴다.
@@ -103,7 +103,7 @@ def 읽기(종류: str, 몇개: int = 50) -> list[dict]:
     return [json.loads(x) for x in reversed(줄들 if 몇개 < 0 else 줄들[-몇개:])]
 
 
-def 납작하게(d: dict) -> dict:
+def flatten_record(d: dict) -> dict:
     """한 겹 펼친다 — `답`·`입력` 안의 칸을 `답.age` 처럼 올린다. 표로 뽑으려고.
 
     `카드` 는 **목록**이라 카드 이름으로 한 겹 더 간다 (`카드.lipid.확률`). 그래야
@@ -129,19 +129,19 @@ def 납작하게(d: dict) -> dict:
     return 밖
 
 
-def 내보내기(종류: str, 꼴: str = "jsonl") -> str:
+def export_records(종류: str, 꼴: str = "jsonl") -> str:
     """전부 뽑아 글자로 돌려준다. `jsonl` 은 원본 그대로, `csv` 는 한 겹 펼쳐서.
 
-    **저장소가 무엇이든 같은 명령으로 뽑는다** — Upstash 든 파일이든 `읽기()` 가
+    **저장소가 무엇이든 같은 명령으로 뽑는다** — Upstash 든 파일이든 `read_records()` 가
     가린다. 그래서 다른 저장소로 옮기더라도 뽑는 방법은 바뀌지 않는다.
     """
-    줄들 = 읽기(종류, -1)
+    줄들 = read_records(종류, -1)
     if 꼴 == "jsonl":
         return "\n".join(json.dumps(d, ensure_ascii=False) for d in 줄들)
     if 꼴 == "csv":
         import csv
         import io
-        납작 = [납작하게(d) for d in 줄들]
+        납작 = [flatten_record(d) for d in 줄들]
         # 읽는 사람 순서로 둔다. 가나다순으로 두면 "값,때,종류…" 가 되어
         # 첫 칸이 무엇인지 매번 확인해야 한다.
         먼저 = ["때", "종류", "sid", "결과", "확률", "이유", "모델", "모델날짜"]
@@ -160,7 +160,7 @@ if __name__ == "__main__":
     # 뽑기:  python3 prep/store.py dump 답          원본 JSONL
     #        python3 prep/store.py dump 답 csv      표로
     if len(sys.argv) > 2 and sys.argv[1] == "dump":
-        print(내보내기(sys.argv[2], sys.argv[3] if len(sys.argv) > 3 else "jsonl"))
+        print(export_records(sys.argv[2], sys.argv[3] if len(sys.argv) > 3 else "jsonl"))
         sys.exit(0)
 
     # **파일 길로 돌린다.** 환경변수가 있으면 자체검산이 Upstash 에 쓰레기를 쌓고
@@ -179,37 +179,37 @@ if __name__ == "__main__":
     종류 = "_자체검산"
     (파일자리 / f"{종류}.jsonl").unlink(missing_ok=True)
 
-    어디 = 기록(종류, {"값": 1, "글": "한글도 그대로"})
+    어디 = save_record(종류, {"값": 1, "글": "한글도 그대로"})
     chk(f"남겼다 ({어디})", 어디 in ("upstash", "file", "log"))
 
-    기록(종류, {"값": 2})
-    되읽기 = 읽기(종류, 10)
+    save_record(종류, {"값": 2})
+    되읽기 = read_records(종류, 10)
     chk("두 줄이 들어갔다", len(되읽기) == 2, f"{len(되읽기)}줄")
     chk("최근 것이 먼저 나온다", 되읽기 and 되읽기[0].get("값") == 2)
     chk("한글이 깨지지 않는다", any(d.get("글") == "한글도 그대로" for d in 되읽기))
     chk("때가 붙는다", 되읽기 and "때" in 되읽기[0])
 
     # 저장이 안 되는 상황에서도 예외를 내지 않아야 한다
-    원래, globals()["_파일"] = _파일, lambda *a: False
-    원래업, globals()["_업스태시"] = _업스태시, lambda *a: False
-    chk("둘 다 막혀도 터지지 않는다", 기록(종류, {"값": 3}) == "log")
+    원래, globals()["_append_file"] = _append_file, lambda *a: False
+    원래업, globals()["_push_upstash"] = _push_upstash, lambda *a: False
+    chk("둘 다 막혀도 터지지 않는다", save_record(종류, {"값": 3}) == "log")
 
     # **마지막 수단이 내용을 흘리지 않나.** Vercel 에서는 파일이 막히므로 실제
     # 운영에서 여기로 온다. 찍은 줄에 답·IP 가 들어가면 실행 로그로 퍼진다.
     import io, contextlib
     통 = io.StringIO()
     with contextlib.redirect_stdout(통):
-        기록(종류, {"sid": "s9", "답": {"age": 52, "weight_kg": 74.5},
+        save_record(종류, {"sid": "s9", "답": {"age": 52, "weight_kg": 74.5},
                   "접속": {"ip": "203.0.113.9", "city": "Seoul", "latitude": "37.56"}})
     찍힌것 = 통.getvalue()
     샌것 = [v for v in ("52", "74.5", "203.0.113.9", "Seoul", "37.56", "age") if v in 찍힌것]
     chk("마지막 수단이 답·IP·위치를 안 찍는다", not 샌것, f"(샜다: {샌것})" if 샌것 else "")
     chk("실패한 사실과 sid 는 찍는다", "기록실패" in 찍힌것 and "s9" in 찍힌것)
 
-    globals()["_파일"], globals()["_업스태시"] = 원래, 원래업
+    globals()["_append_file"], globals()["_push_upstash"] = 원래, 원래업
 
-    기록(종류, {"값": 4, "답": {"age": 52, "sex": "남"}, "입력": {"bmi": 26.37}})
-    j, c = 내보내기(종류, "jsonl"), 내보내기(종류, "csv")
+    save_record(종류, {"값": 4, "답": {"age": 52, "sex": "남"}, "입력": {"bmi": 26.37}})
+    j, c = export_records(종류, "jsonl"), export_records(종류, "csv")
     chk("jsonl 로 전부 뽑힌다", len(j.splitlines()) == 3, f"{len(j.splitlines())}줄")
     chk("csv 에 머리줄이 붙는다", c.splitlines()[0].startswith("때,"))
     chk("csv 가 속칸을 펼친다", "답.age" in c and "입력.bmi" in c)
@@ -218,12 +218,12 @@ if __name__ == "__main__":
     # schema 2 — `카드` 는 목록이다. 안 펼치면 표에 파이썬 목록이 통째로 들어가
     # 아무것도 못 센다. **숨긴 카드의 잰 값이 표까지 가는지**가 핵심이다 —
     # 응답에서는 비웠어도 기록에는 남겼으니, 뽑을 때도 남아야 한다.
-    기록(종류, {"값": 5, "결과": "확률", "카드": [
+    save_record(종류, {"값": 5, "결과": "확률", "카드": [
         {"card_id": "lipid", "status": "ok", "probability": 0.385454,
          "확률": 0.385454, "입력": {"age": 75.0, "bmi": 24.8}},
         {"card_id": "uric", "status": "ok", "probability": None,
          "hidden_reason_code": "uric_low_70f", "확률": 0.020357}]})
-    c2 = 내보내기(종류, "csv")
+    c2 = export_records(종류, "csv")
     chk("csv 가 카드 목록을 카드별로 가른다",
         "카드.lipid.확률" in c2 and "카드.uric.확률" in c2)
     chk("숨긴 카드의 잰 값이 표에 남는다", "0.020357" in c2)
@@ -231,7 +231,7 @@ if __name__ == "__main__":
     chk("한 요청이 표에서 한 줄이다", len(c2.splitlines()) == 5, f"{len(c2.splitlines())}줄")
 
     try:
-        내보내기(종류, "xml")
+        export_records(종류, "xml")
         chk("모르는 꼴을 막는다", False, "안 막았다")
     except ValueError:
         chk("모르는 꼴을 막는다", True)

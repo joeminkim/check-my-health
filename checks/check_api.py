@@ -36,9 +36,9 @@ import api.index as api                                      # noqa: E402
 # 가려낼 표시가 없다. 아래쪽 쓰기 함수 둘은 덫이다: 이 가로채기가 빠지면 맨 끝
 # 검사가 실패한다.
 남긴것, 샌저장 = [], []
-api.S.기록 = lambda 종류, 내용: (남긴것.append((종류, 내용)), "시험")[1]
-api.S._업스태시 = lambda 열쇠, 줄: (샌저장.append(열쇠), False)[1]
-api.S._파일 = lambda 열쇠, 줄: (샌저장.append(열쇠), False)[1]
+api.S.save_record = lambda 종류, 내용: (남긴것.append((종류, 내용)), "시험")[1]
+api.S._push_upstash = lambda 열쇠, 줄: (샌저장.append(열쇠), False)[1]
+api.S._append_file = lambda 열쇠, 줄: (샌저장.append(열쇠), False)[1]
 
 print("[배포에 가서는 안 되는 것]")
 새어든것 = sorted({m for m in sys.modules if m.split(".")[0] in ("sklearn", "scipy", "data")})

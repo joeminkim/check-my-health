@@ -32,9 +32,9 @@ import api.index as api                                      # noqa: E402
 
 # 저장은 **요청을 하나라도 보내기 전에** 가로챈다 — check_api.py 와 같은 이유다.
 남긴것, 샌저장 = [], []
-api.S.기록 = lambda 종류, 내용: (남긴것.append((종류, 내용)), "시험")[1]
-api.S._업스태시 = lambda 열쇠, 줄: (샌저장.append(열쇠), False)[1]
-api.S._파일 = lambda 열쇠, 줄: (샌저장.append(열쇠), False)[1]
+api.S.save_record = lambda 종류, 내용: (남긴것.append((종류, 내용)), "시험")[1]
+api.S._push_upstash = lambda 열쇠, 줄: (샌저장.append(열쇠), False)[1]
+api.S._append_file = lambda 열쇠, 줄: (샌저장.append(열쇠), False)[1]
 
 from fastapi.testclient import TestClient                    # noqa: E402
 
@@ -45,12 +45,12 @@ from fastapi.testclient import TestClient                    # noqa: E402
 여자 = {**남자, "sex": "여", "pregnant": "아니오"}
 
 
-def 보내기(cl, 답):
+def post_cards(cl, 답):
     r = cl.post("/api/cards", json=답)
     return r, (r.json() if r.headers.get("content-type", "").startswith("application/json") else {})
 
 
-def 상태(d):
+def card_statuses(d):
     return {c["id"]: c["status"] for c in d.get("cards", [])}
 
 
@@ -60,12 +60,12 @@ with TestClient(api.app) as cl:
         chk(f"{i} 준비 완료", m["ok"], m["why"] or "")
 
     print("\n[아무 데도 안 걸리는 사람]")
-    r, d = 보내기(cl, 남자)
+    r, d = post_cards(cl, 남자)
     chk("200 이다", r.status_code == 200, f"({r.status_code})")
     chk("schema_version 이 2 다", d.get("schema_version") == 2)
     chk("Cache-Control 이 no-store 다",
         r.headers.get("cache-control") == "no-store", f"({r.headers.get('cache-control')})")
-    chk("셋 다 ok", 상태(d) == {"dm": "ok", "lipid": "ok", "uric": "ok"})
+    chk("셋 다 ok", card_statuses(d) == {"dm": "ok", "lipid": "ok", "uric": "ok"})
     chk("카드 순서가 등록 순서다", [c["id"] for c in d["cards"]] == ["dm", "lipid", "uric"])
     chk("라벨이 병 이름이 아니다",
         [c["label"] for c in d["cards"]] == ["혈당", "혈중 지질", "요산"])
@@ -73,44 +73,44 @@ with TestClient(api.app) as cl:
     chk("ok 카드에 사유가 없다", all(c["reason"] is None for c in d["cards"]))
 
     print("\n[한 카드가 막혀도 나머지는 산다]")
-    r, d = 보내기(cl, {**남자, "dm_dx": "있다"})
+    r, d = post_cards(cl, {**남자, "dm_dx": "있다"})
     chk("당뇨 진단 → 200", r.status_code == 200, f"({r.status_code})")
-    chk("당뇨만 막힌다", 상태(d) == {"dm": "ineligible", "lipid": "ok", "uric": "ok"})
+    chk("당뇨만 막힌다", card_statuses(d) == {"dm": "ineligible", "lipid": "ok", "uric": "ok"})
     chk("막힌 카드에 확률이 없다", d["cards"][0]["probability"] is None)
     chk("막힌 카드에 사유가 있다", bool(d["cards"][0]["reason"]))
 
-    r, d = 보내기(cl, {**남자, "dm_dx": "모른다"})
-    chk("당뇨 진단 모름 → 당뇨만 막힌다", 상태(d)["dm"] == "ineligible" and
-        상태(d)["uric"] == "ok")
+    r, d = post_cards(cl, {**남자, "dm_dx": "모른다"})
+    chk("당뇨 진단 모름 → 당뇨만 막힌다", card_statuses(d)["dm"] == "ineligible" and
+        card_statuses(d)["uric"] == "ok")
 
     # **이것이 1판의 가장 큰 결함을 막는 검사다.** `dyslip_dx` 는 지질의 차단
     # 사유이면서 당뇨·요산의 필수 입력이다. 게이트를 변환보다 앞에 두면 셋 다 죽는다.
-    r, d = 보내기(cl, {**남자, "dyslip_dx": "있다", "dyslip_med": "안함"})
+    r, d = post_cards(cl, {**남자, "dyslip_dx": "있다", "dyslip_med": "안함"})
     chk("이상지질 진단 → 지질만 막힌다",
-        상태(d) == {"dm": "ok", "lipid": "ineligible", "uric": "ok"})
+        card_statuses(d) == {"dm": "ok", "lipid": "ineligible", "uric": "ok"})
     chk("  그래도 당뇨·요산 확률은 나온다",
         d["cards"][0]["probability"] and d["cards"][2]["probability"])
 
-    r, d = 보내기(cl, {**남자, "dyslip_dx": "있다", "dyslip_med": "복용"})
-    chk("콜레스테롤 약 → 지질만 막힌다", 상태(d)["lipid"] == "ineligible")
+    r, d = post_cards(cl, {**남자, "dyslip_dx": "있다", "dyslip_med": "복용"})
+    chk("콜레스테롤 약 → 지질만 막힌다", card_statuses(d)["lipid"] == "ineligible")
 
-    r, d = 보내기(cl, {**남자, "dm_dx": "있다", "dyslip_dx": "있다", "dyslip_med": "안함"})
+    r, d = post_cards(cl, {**남자, "dm_dx": "있다", "dyslip_dx": "있다", "dyslip_med": "안함"})
     chk("둘이 막혀도 요산 하나로 200",
-        r.status_code == 200 and 상태(d)["uric"] == "ok")
+        r.status_code == 200 and card_statuses(d)["uric"] == "ok")
 
     print("\n[안내 — 당뇨 진단자의 지질 카드]")
-    r, d = 보내기(cl, {**남자, "dm_dx": "있다"})
+    r, d = post_cards(cl, {**남자, "dm_dx": "있다"})
     chk("지질 카드에 안내 코드가 실린다", d["cards"][1]["notice"] == "dm_annual_lipid")
     chk("  글자가 아니라 코드다", "권고" not in str(d["cards"]),
         "글자는 화면이 가진다 — 계약 4절")
     chk("  막힌 당뇨 카드에는 안내가 없다", d["cards"][0]["notice"] is None)
     chk("  요산 카드에도 없다", d["cards"][2]["notice"] is None)
     for 답 in ("없다", "모른다"):
-        r, d = 보내기(cl, {**남자, "dm_dx": 답})
+        r, d = post_cards(cl, {**남자, "dm_dx": 답})
         chk(f"당뇨 진단 '{답}' 이면 안내가 없다", d["cards"][1]["notice"] is None)
-    r, d = 보내기(cl, {**남자, "dm_dx": "있다", "dyslip_dx": "있다", "dyslip_med": "복용"})
+    r, d = post_cards(cl, {**남자, "dm_dx": "있다", "dyslip_dx": "있다", "dyslip_med": "복용"})
     chk("지질 카드가 막히면 안내도 없다",
-        상태(d)["lipid"] == "ineligible" and d["cards"][1]["notice"] is None)
+        card_statuses(d)["lipid"] == "ineligible" and d["cards"][1]["notice"] is None)
     chk("모든 카드가 notice 열쇠를 갖는다",
         all("notice" in c for c in d["cards"]), "화면이 없는 열쇠를 읽지 않게")
 
@@ -119,28 +119,28 @@ with TestClient(api.app) as cl:
                    ("임신", {**여자, "pregnant": "예"}),
                    ("임신 모름", {**여자, "pregnant": "모른다"}),
                    ("체질량지수 밖", {**남자, "weight_kg": 260.0})]:
-        r, d = 보내기(cl, 답)
+        r, d = post_cards(cl, 답)
         chk(f"{이름} → 422", r.status_code == 422, f"({r.status_code})")
-        chk(f"  {이름} 은 셋 다 ineligible", set(상태(d).values()) == {"ineligible"})
+        chk(f"  {이름} 은 셋 다 ineligible", set(card_statuses(d).values()) == {"ineligible"})
         chk(f"  {이름} 응답에 확률이 하나도 없다",
             all(c["probability"] is None for c in d["cards"]))
         chk(f"  {이름} 에 공통 사유가 하나 온다", bool(d.get("reason")))
 
-    r, d = 보내기(cl, {**남자, "weight_kg": 260.0})
+    r, d = post_cards(cl, {**남자, "weight_kg": 260.0})
     chk("체질량지수 사유가 당뇨 지침을 가리키지 않는다",
         "대한당뇨병학회" not in (d.get("reason") or ""))
 
     print("\n[보기 밖 값은 요청 전체를 거절한다 — 400]")
     for field, val in [("sex", "남자"), ("dm_dx", "글쎄"), ("dyslip_dx", "모른다"),
                        ("age", "쉰둘"), ("height_cm", True)]:
-        r, d = 보내기(cl, {**남자, field: val})
+        r, d = post_cards(cl, {**남자, field: val})
         chk(f"{field}={val!r} → 400", r.status_code == 400, f"({r.status_code})")
         chk(f"  {field} 응답에 cards 가 없다", "cards" not in d)
 
     print("\n[70세 이상 여성의 요산 확률은 화면에 안 간다]")
     for age, 숨김여부 in [(69, False), (70, True), (80, True)]:
         남긴것.clear()
-        r, d = 보내기(cl, {**여자, "age": age})
+        r, d = post_cards(cl, {**여자, "age": age})
         u = d["cards"][2]
         chk(f"여성 {age}세 · 상태는 ok", u["status"] == "ok")
         chk(f"  확률 {'없음' if 숨김여부 else '있음'}",
@@ -158,30 +158,30 @@ with TestClient(api.app) as cl:
         chk("  기록의 입력에 null 이 없다 (prepare 뒤의 값)",
             all(v is not None for v in 적힌카드[2]["입력"].values()))
     for age in (70, 80):
-        r, d = 보내기(cl, {**남자, "age": age})
+        r, d = post_cards(cl, {**남자, "age": age})
         chk(f"남성 {age}세는 확률이 나온다", d["cards"][2]["probability"] is not None)
 
     print("\n[모델 하나가 죽어도 나머지는 돈다]")
     성한것 = dict(api.모델["dm"])
     api.모델["dm"] = {**성한것, "ok": False, "why": "시험용으로 죽임", "meta": None}
     try:
-        r, d = 보내기(cl, 남자)
+        r, d = post_cards(cl, 남자)
         chk("당뇨가 죽어도 200", r.status_code == 200, f"({r.status_code})")
         chk("당뇨만 unavailable",
-            상태(d) == {"dm": "unavailable", "lipid": "ok", "uric": "ok"})
+            card_statuses(d) == {"dm": "unavailable", "lipid": "ok", "uric": "ok"})
         chk("  사유가 온다", bool(d["cards"][0]["reason"]))
         chk("  나머지 확률은 나온다", d["cards"][1]["probability"] is not None)
 
         # 대상인 카드가 **모두** 장애면 503 이다 — ok 가 0 이지만 전부
         # ineligible 도 아니다. 1판은 이 경우를 정하지 않았다.
-        r, d = 보내기(cl, {**남자, "dyslip_dx": "있다", "dyslip_med": "안함"})
+        r, d = post_cards(cl, {**남자, "dyslip_dx": "있다", "dyslip_med": "안함"})
         api.모델["uric"] = {**dict(api.모델["uric"]), "ok": False, "why": "시험", "meta": None}
-        r, d = 보내기(cl, {**남자, "dyslip_dx": "있다", "dyslip_med": "안함"})
+        r, d = post_cards(cl, {**남자, "dyslip_dx": "있다", "dyslip_med": "안함"})
         chk("대상 카드가 모두 장애 → 503", r.status_code == 503, f"({r.status_code})")
-        chk("  지질은 ineligible 로 남는다", 상태(d)["lipid"] == "ineligible")
+        chk("  지질은 ineligible 로 남는다", card_statuses(d)["lipid"] == "ineligible")
     finally:
         api.모델["dm"] = 성한것
-        api.모델["uric"] = api._검산("uric_risk_v1")
+        api.모델["uric"] = api._load_and_verify("uric_risk_v1")
     chk("되돌린 뒤 셋 다 성하다", all(m["ok"] for m in api.모델.values()))
 
     print("\n[옛 경로를 건드리지 않았나]")

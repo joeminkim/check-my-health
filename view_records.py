@@ -1,7 +1,7 @@
 """저장된 기록을 눈으로 본다.
 
-    python3 보기.py            넷 다 꺼낸다
-    python3 보기.py 답         하나만
+    python3 view_records.py            넷 다 꺼낸다
+    python3 view_records.py 답         하나만
 
 하는 일 둘.
   1. 화면에 표로 찍는다 — **IP 는 가린다.** 이 출력이 대화 기록에 남을 수 있다
@@ -41,7 +41,7 @@ import store as S  # noqa: E402
 print(f"보는 곳: {어디}\n")
 
 for 종류 in 종류들:
-    줄들 = S.읽기(종류, -1)
+    줄들 = S.read_records(종류, -1)
     print(f"━━━ {종류} · {len(줄들)}줄 " + "━" * 40)
     if not 줄들:
         print("  (없다)\n")
@@ -87,9 +87,9 @@ for 종류 in 종류들:
         print()
 
     # CSV — 가리지 않은 전체. 본인 자료이고 data/ 는 git 밖이다.
-    # 펼치는 일은 `store.납작하게` 에 맡긴다. 여기서 따로 쓰면 `내보내기` 와
+    # 펼치는 일은 `store.flatten_record` 에 맡긴다. 여기서 따로 쓰면 `export_records` 와
     # 어긋나는데, 실제로 어긋나 있었다 — 그쪽만 `카드` 목록을 못 펼쳤다.
-    납작 = [S.납작하게(d) for d in 줄들]
+    납작 = [S.flatten_record(d) for d in 줄들]
     열 = []
     for 한줄 in 납작:
         for k in 한줄:

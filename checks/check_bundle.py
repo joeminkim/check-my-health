@@ -30,7 +30,7 @@ chk("허용 목록 방식이다 (먼저 전부 막는다)", 줄[:1] == ["/*"], f
 허용 = [l[1:] for l in 줄 if l.startswith("!")]
 chk("허용 목록에 data 가 없다", not any(a.split("/")[0] == "data" for a in 허용), f"({허용})")
 
-def 올라갈파일():
+def files_to_upload():
     """**git 에게 묻는다. 의미론을 재구현하지 않는다.**
 
     처음에는 손으로 판정했다 — `rel == a or rel.startswith(a + "/")`. 그것이
@@ -61,7 +61,7 @@ def 올라갈파일():
     return sorted(l[3:].strip('"') for l in out.splitlines()
                   if l.startswith("??") and not l.endswith(".gitignore")), len(files)
 
-올라감, 전체 = 올라갈파일()
+올라감, 전체 = files_to_upload()
 
 새는것 = [f for f in 올라감 if f.startswith("data/")]
 chk("data/ 의 어떤 파일도 올라가지 않는다", not 새는것,
