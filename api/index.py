@@ -26,22 +26,28 @@ Python 상한 500 MB 안에 들지만, **덜 가져가면 cold start 가 짧고 
 """
 from __future__ import annotations
 
+import itertools
 import json
 import logging
+import os
 import re
 import sys
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
+from urllib.error import HTTPError
 
 import numpy as np
 import pandas as pd
 from fastapi import FastAPI, Request, Response
 from fastapi.responses import JSONResponse
+from fastapi.concurrency import run_in_threadpool
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "prep"))
 
+import photo_input
+import photo_extract
 import app_input as A                                       # noqa: E402
 import model as M                                           # noqa: E402
 import store as S                                           # noqa: E402
@@ -510,6 +516,59 @@ async def suggest(request: Request):
     S.기록("건의", {"sid": sid, "글": 글.strip(), **({"어디": 어디} if 어디 else {}),
                  "접속": 접속정보(request)})
     return {"받았어요": True}
+
+
+# 사진 경로는 접속 정보나 검사값을 저장하지 않는다.
+@app.get("/api/photo/fields")
+def photo_fields():
+    return {"fields": photo_input.FIELDS, "enabled": bool(os.getenv("GEMINI_API_KEY"))}
+
+
+@app.post("/api/photo/predict")
+async def photo_predict(request: Request):
+    data, error = await 본문(request)
+    if error:
+        return error
+    try:
+        result = await run_in_threadpool(photo_input.predict, data)
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=422)
+    return JSONResponse(result, headers={"Cache-Control": "no-store"})
+
+
+@app.post("/api/photo/extract")
+async def photo_extract_image(request: Request):
+    key = os.getenv("GEMINI_API_KEY")
+    if not key:
+        return JSONResponse({"error": "사진 인식이 꺼져 있어요. 직접 입력해 주세요."}, status_code=503)
+    # 사진 1~4장을 이어 붙여 받고, 장마다의 바이트 수를 헤더로 받는다. 폼 업로드는 의존성이 하나 는다.
+    sizes = request.headers.get("x-photo-sizes", "")
+    if (request.headers.get("x-photo-consent") != "yes"
+            or request.headers.get("content-type") != "application/octet-stream"
+            or not re.fullmatch(r"[0-9]{1,7}(,[0-9]{1,7}){0,3}", sizes)):
+        return JSONResponse({"error": "사진 형식과 전송 동의를 확인해 주세요."}, status_code=400)
+    data = bytearray()
+    async for part in request.stream():
+        if len(data) + len(part) > 4_000_000:  # Vercel 이 받는 본문은 4.5 MB 까지다
+            return JSONResponse({"error": "사진을 더 작게 잘라 주세요."}, status_code=413)
+        data.extend(part)
+    ends = list(itertools.accumulate(int(n) for n in sizes.split(",")))
+    images = [bytes(data[a:b]) for a, b in zip([0, *ends], ends)]
+    if ends[-1] != len(data) or not all(
+            i.startswith(b"\xff\xd8\xff") and i.endswith(b"\xff\xd9") for i in images):
+        return JSONResponse({"error": "JPEG 사진을 확인해 주세요."}, status_code=400)
+    try:
+        values = await run_in_threadpool(photo_extract.extract, images, key)
+    except HTTPError as e:
+        if e.code == 503:                      # Gemini 과부하. 사진 탓으로 읽히지 않게 따로 알린다
+            return JSONResponse({"error": "요청량이 많으니 다시 시도해 주세요."}, status_code=503)
+        return JSONResponse({"error": "사진을 읽지 못했어요. 다시 시도하거나 직접 입력해 주세요."}, status_code=502)
+    except TimeoutError:
+        return JSONResponse({"error": "1분 안에 다 읽지 못했어요. 사진 수를 줄여 다시 시도하거나 직접 입력해 주세요."}, status_code=504)
+    except Exception:
+        return JSONResponse({"error": "사진을 읽지 못했어요. 다시 시도하거나 직접 입력해 주세요."}, status_code=502)
+    return JSONResponse(values, headers={"Cache-Control": "no-store"})
+
 
 # ── 정적 화면. **반드시 API 라우트보다 뒤에 둔다** ────────────────────────
 # Vercel 의 FastAPI 빌더는 **앱을 import 해서 StaticFiles mount 를 찾아** 그
