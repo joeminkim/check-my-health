@@ -26,9 +26,11 @@
 <style>
 /* 기준: 채널톡 상담창 실측 (../ui_reference_channeltalk.md, 2026-12-12).
    흰 바탕, 봇 말은 맨 글씨, 내 답은 옅은 회색 말풍선, 강조색은 주 버튼에만.
-   글꼴은 기기 기본 — 웹폰트를 받으면 방문 사실이 제3자에게 간다. */
+   글꼴은 기기 기본 — 웹폰트를 받으면 방문 사실이 제3자에게 간다.
+   흐린 글씨 둘은 채널톡보다 진하다 — 작은 글씨 대비 4.5:1 을 넘기려고.
+   회색 면 위에서도 넘어야 하고, 반투명으로 되돌리면 자동 검사가 건너뛴다. */
 :root{
-  --bg:#fff; --ink:rgba(0,0,0,.88); --ink2:rgba(0,0,0,.5); --ink3:rgba(0,0,0,.4);
+  --bg:#fff; --ink:rgba(0,0,0,.88); --ink2:#5c5c5c; --ink3:#696969;
   --line:rgba(0,0,0,.08); --fill:rgba(0,0,0,.05); --field:rgba(239,239,240,.8);
   --accent:#2C5E5A; --accent2:#24504c;
   --sans:-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Malgun Gothic","맑은 고딕","Noto Sans KR",sans-serif;
@@ -105,14 +107,14 @@ header{position:sticky;top:0;z-index:5;background:#fff;margin:0 -20px;padding:14
 /* 숫자 입력: 폭을 채우고 화면 아래에 붙는다 */
 .num{position:sticky;bottom:0;display:flex;gap:8px;align-items:center;
   background:#fff;padding:8px 0 calc(12px + env(safe-area-inset-bottom))}
-.num label{flex:1;display:flex;align-items:center;gap:6px;height:52px;padding:0 14px;
+.num label{flex:1;min-width:0;display:flex;align-items:center;gap:6px;height:52px;padding:0 14px;
   background:var(--field);border-radius:16px}
 .num input{flex:1;min-width:0;font:inherit;font-size:18px;font-variant-numeric:tabular-nums;
   background:none;border:0;padding:0;color:var(--ink);outline:none}
 .num label:focus-within{box-shadow:0 0 0 2px var(--accent)}
 .num span{color:var(--ink2)}
 .go{font:inherit;font-weight:600;cursor:pointer;background:var(--accent);color:#fff;
-  border:0;border-radius:16px;height:52px;padding:0 20px}
+  border:0;border-radius:16px;height:52px;padding:0 20px;white-space:nowrap}
 .go:hover{background:var(--accent2)}
 .go:disabled{opacity:.6;cursor:default}
 .err{color:#B42318;font-size:14px;margin:0 0 12px}
@@ -161,6 +163,7 @@ header{position:sticky;top:0;z-index:5;background:#fff;margin:0 -20px;padding:14
 .crit{width:100%;border-collapse:collapse;font-size:14px;line-height:20px;margin:0 0 8px}
 .crit th{text-align:left;font-weight:600;color:var(--ink2);padding:0 0 8px;
   border-bottom:1px solid var(--line);font-size:13px}
+.crit th:last-child{text-align:right}
 .crit td{padding:8px 0;border-bottom:1px solid var(--line);vertical-align:top}
 .crit tr:last-child td{border-bottom:0;padding-bottom:0}
 .crit td:last-child{text-align:right;font-variant-numeric:tabular-nums;
