@@ -32,6 +32,15 @@ with TestClient(app) as client, patch.dict(os.environ, GEMINI_API_KEY=""):
         assert "reason" in predict(**condition).json()["hba1c"]
     assert "reason" in predict(menstruating=True).json()["acr"]
     assert predict(uric=6.2).json()["uric"] == {"measured": 6.2}
+    # 70세 이상 여성은 요산 확률만 숨긴다. 실측값과 나머지 두 항목은 그대로다.
+    for age, male, hidden in [(69, 0, False), (70, 0, True), (83, 0, True), (70, 1, False)]:
+        r = predict(age=age, male=male).json()
+        assert set(r["uric"]) == ({"reason"} if hidden else {"probability"})
+        assert "probability" in r["hba1c"] and "probability" in r["acr"]
+    assert predict(age=70, male=0, uric=6.2).json()["uric"] == {"measured": 6.2}
+    # 학습 자료의 80은 "80세 이상 전부"다 — D-050.
+    assert predict(age=79).json() != predict(age=80).json()
+    assert predict(age=80).json() == predict(age=83).json() == predict(age=120).json()
     path = "/api/photo/extract"
     assert client.post(path).status_code == 503
     os.environ["GEMINI_API_KEY"] = "mock"

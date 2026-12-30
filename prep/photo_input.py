@@ -6,6 +6,9 @@ from pathlib import Path
 import numpy as np
 import onnxruntime as ort
 
+from app_input import URIC_숨김_나이
+from model import AGE_CAP
+
 # 오타를 걸러내기 위한 입력 범위이며 정상 범위가 아니다.
 FIELDS = {
     "glu": ("공복혈당", "mg/dL", 1, 1500),
@@ -46,7 +49,8 @@ def predict(d):
         raise ValueError("성별을 확인해 주세요.")
     if any(type(d[k]) is not bool for k in QUESTIONS) or d["pregnant"]:
         raise ValueError("검사 당시 임신 중이 아니었는지 확인해 주세요.")
-    x = {"age": d["age"], "male": d["male"]}
+    # 원자료가 80에서 잘려 있다 — D-050. 막지 않고 80으로 넣는다.
+    x = {"age": min(d["age"], AGE_CAP), "male": d["male"]}
     for k, (name, unit, low, high) in FIELDS.items():
         v = d[k]
         if k in TARGETS and v is None:
@@ -64,6 +68,8 @@ def predict(d):
             out[k] = {"measured": d[k]}
         elif k == "hba1c" and (not d["fasted"] or d["glu"] >= 110 or d["diabetes"]):
             out[k] = {"reason": "8시간 이상 공복, 공복혈당 110 미만이며 당뇨 진단·치료 이력이 없을 때만 추정해요."}
+        elif k == "uric" and d["male"] == 0 and d["age"] >= URIC_숨김_나이:
+            out[k] = {"reason": "이 연령대 여성에서는 모델이 고요산혈증 가능성을 실제보다 낮게 추정하는 경향이 있어, 개인별 확률을 표시하지 않아요."}
         elif k == "acr" and d["menstruating"]:
             out[k] = {"reason": "검사 당시 생리 중이면 추정하지 않아요."}
         else:
