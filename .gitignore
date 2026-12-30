@@ -7,6 +7,10 @@ data/
 # 사람 쪽에서 깨진 링크가 되어 data/log 를 여는 코드가 그 자리에서 터진다.
 data
 
+# 결정 로그와 지난 단계 문서: 공개하지 않는다
+archive/
+docs/decisions.md
+
 # macOS
 .DS_Store
 
