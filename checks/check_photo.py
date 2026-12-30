@@ -5,6 +5,7 @@ import os
 import sys
 from pathlib import Path
 from unittest.mock import patch
+from urllib.error import HTTPError
 
 from fastapi.testclient import TestClient
 
@@ -59,27 +60,57 @@ with TestClient(app) as client, patch.dict(os.environ, GEMINI_API_KEY=""):
     headers = {"content-type": "image/jpeg", "x-photo-consent": "yes"}
     check(client.post(path, headers=headers, content=b"bad").status_code == 400)
     check(client.post(path, headers=headers, content=b"x"*3000001).status_code == 413)
-    rows = [dict(code=k, value=v, unit=u) for k, v, u in [
+
+    def read(rows, columns=("결과",)):
+        """가짜 Gemini 답을 넣고 앱이 채우는 값을 받는다."""
+        base = dict(label="검사", column=columns[0] if columns else "", unit="", flag="", flag_header="")
+        text = json.dumps(dict(columns=list(columns), rows=[base | r for r in rows]))
+        reply = {"candidates": [{"content": {"parts": [{"text": text}]}}]}
+        with patch.object(photo_extract, "urlopen", return_value=io.BytesIO(json.dumps(reply).encode())):
+            return client.post(path, headers=headers, content=b"\xff\xd8\xfftest\xff\xd9").json()
+
+    check(read([dict(code=k, raw=v, unit=u) for k, v, u in [
         ("glu", "99", "mg/dL"), ("upro", "±", ""), ("hb", "132", "g/L"),
-        ("acr", "<3", "mg/g"), ("ast", "20", "U/L"), ("ast", "21", "U/L")]]
-    reply = {"candidates": [{"content": {"parts": [{"text": json.dumps(rows)}]}}]}
-    with patch.object(photo_extract, "urlopen", return_value=io.BytesIO(json.dumps(reply).encode())):
-        r = client.post(path, headers=headers, content=b"\xff\xd8\xfftest\xff\xd9")
-        check(r.json() == {"glu": 99, "upro": 1})
-    # 같은 뜻의 다른 표기만 받는다. 환산이 필요한 단위와 목록에 없는 표기는 비운다(None).
-    for code, value, unit, expected in [
+        ("acr", "<3", "mg/g"), ("ast", "20", "U/L"), ("ast", "21", "U/L")]]) == {"glu": 99, "upro": 1})
+    # 같은 뜻의 다른 표기만 받는다. 뜻을 단정할 수 없으면 비운다(None).
+    for code, raw, unit, expected in [
             ("glu", "98", "㎎/dL", 98), ("glu", "98", "㎎/㎗", 98), ("sbp", "120", "㎜Hg", 120),
             ("ht", "175", "㎝", 175), ("wt", "78", "㎏", 78),
             ("ast", "28", "IU/L", 28), ("alt", "35", "IU/ℓ", 35), ("glu", "98", "IU/L", None),
-            ("glu", "5.4", "mmol/L", None), ("glu", "10²", "mg/dL", None),
+            ("glu", "5.4", "mmol/L", None), ("glu", "10²", "mg/dL", None), ("glu", "9999", "mg/dL", None),
+            *[("alt", v, "U/L", 52) for v in ("52", "52 H", "52H", "52 High", "52 높음", "52▲", "52 L")],
+            *[("alt", v, "U/L", None) for v in ("<52", "＜52", "≤52", "52 미만", "+52", "52+", "52*",
+                                                "5_2", "52 53", "5 2", "약 52", "")],
             ("upro", "음성(-)", "", 0), ("upro", "음성 (−)", "", 0), ("upro", "약양성(±)", "", 1),
             ("upro", "±", "", 1), ("upro", "+", "", 2), ("upro", "+1", "", 2), ("upro", "＋１", "", 2),
-            ("upro", "양성(+1)", "", 2), ("upro", "음성(+)", "", None), ("upro", "+-", "", None)]:
-        text = json.dumps([dict(code=code, value=value, unit=unit)])
-        reply = {"candidates": [{"content": {"parts": [{"text": text}]}}]}
-        with patch.object(photo_extract, "urlopen", return_value=io.BytesIO(json.dumps(reply).encode())):
-            got = client.post(path, headers=headers, content=b"\xff\xd8\xfftest\xff\xd9").json()
-        check(got == ({} if expected is None else {code: expected}), (code, value, unit, got))
+            ("upro", "양성(+1)", "", 2), ("upro", "음성(+)", "", None), ("upro", "+-", "", None),
+            ("upro", "+?", "", None)]:
+        got = read([dict(code=code, raw=raw, unit=unit)])
+        check(got == ({} if expected is None else {code: expected}), (code, raw, unit, got))
+    # 판정 칸은 무시하되, 부등호가 그리로 떨어져 나왔으면 비운다.
+    glu = dict(code="glu", raw="108", unit="mg/dL")
+    check(read([glu | dict(flag="+", flag_header="판정")]) == {"glu": 108})
+    check(read([glu | dict(flag="<")]) == {})
+    # 검사명이 항목과 맞지 않으면 비운다.
+    for code, raw, unit, label, filled in [
+            ("crea", "44", "mg/dL", "크레아티닌 (소변)", False), ("crea", "44", "mg/dL", "Creatinine, urine", False),
+            ("crea", "0.9", "mg/dL", "혈청 크레아티닌", True), ("uric", "7.4", "mg/dL", "요산(Uric acid)", True),
+            ("hb", "5.8", "g/dL", "당화혈색소", False), ("hba1c", "5.8", "%", "HbA1c", True),
+            ("hba1c", "14.1", "%", "혈색소", False), ("acr", "7.7", "mg/g", "소변 알부민/크레아티닌비", True)]:
+        check(bool(read([dict(code=code, raw=raw, unit=unit, label=label)])) == filled, (code, label))
+    # 이번 결과의 열에서 읽은 값만 채운다.
+    for columns, column, filled in [
+            (["2024-10", "2026-11", "2022-09"], "2026-11", True), (["2024-10", "2026-11"], "2024-10", False),
+            (["이번 결과", "지난 결과"], "이번 결과", True), (["이번 결과", "지난 결과"], "지난 결과", False),
+            (["A", "B"], "A", False), (["2026-11", "2026-11"], "2026-11", False),
+            (["2026-99", "2026-11"], "2026-11", False), (["2024-10 (과거)"], "2024-10 (과거)", False),
+            ([], "", True)]:
+        check(bool(read([glu | dict(column=column)], columns)) == filled, (columns, column))
+    # Gemini 과부하는 사진 탓으로 읽히지 않게 따로 알린다.
+    for code, status, word in [(503, 503, "요청이 많아요"), (400, 502, "읽지 못했어요")]:
+        with patch.object(photo_extract, "urlopen", side_effect=HTTPError("", code, "", {}, None)):
+            r = client.post(path, headers=headers, content=b"\xff\xd8\xfftest\xff\xd9")
+        check(r.status_code == status and word in r.json()["error"], (code, r.status_code))
     with patch.object(photo_extract, "urlopen", side_effect=TimeoutError):
         check(client.post(path, headers=headers, content=b"\xff\xd8\xfftest\xff\xd9").status_code == 502)
 print(f"사진 API 검산 {ok}/{ok} 통과")

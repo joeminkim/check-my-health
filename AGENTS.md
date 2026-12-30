@@ -43,7 +43,7 @@ python3 checks/check_event.py          # 83/83
 node    checks/flow.js                 # 83/83 (화면을 실제로 돌려 본다)
 python3 checks/check_cards.py          # 98/98 (카드 셋 · /api/cards)
 python3 checks/check_deploy.py         # 29/29 (배포 번들만으로 · 빌드 때)
-python3 checks/check_photo.py          # 56/56 (결과지 사진 · 모의 Gemini · -O 로도 같아야 한다)
+python3 checks/check_photo.py          # 98/98 (결과지 사진 · 모의 Gemini · -O 로도 같아야 한다)
 python3 prep/app_input.py              # 87/87
 ```
 

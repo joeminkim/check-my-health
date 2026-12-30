@@ -34,6 +34,7 @@ import sys
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
+from urllib.error import HTTPError
 
 import numpy as np
 import pandas as pd
@@ -550,6 +551,10 @@ async def photo_extract_image(request: Request):
         return JSONResponse({"error": "JPEG 사진을 확인해 주세요."}, status_code=400)
     try:
         values = await run_in_threadpool(photo_extract.extract, image, key)
+    except HTTPError as e:
+        if e.code == 503:                      # Gemini 과부하. 사진 탓으로 읽히지 않게 따로 알린다
+            return JSONResponse({"error": "지금 요청이 많아요. 잠시 뒤 다시 시도하거나 직접 입력해 주세요."}, status_code=503)
+        return JSONResponse({"error": "사진을 읽지 못했어요. 다시 시도하거나 직접 입력해 주세요."}, status_code=502)
     except Exception:
         return JSONResponse({"error": "사진을 읽지 못했어요. 다시 시도하거나 직접 입력해 주세요."}, status_code=502)
     return JSONResponse(values, headers={"Cache-Control": "no-store"})
