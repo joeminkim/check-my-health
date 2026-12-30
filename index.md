@@ -17,6 +17,7 @@
 python_modeling/
 ├── README.md       처음 보는 사람에게 쓴 소개
 ├── index.md        ← 이 문서. 폴더 안을 자세히
+├── AGENTS.md       작업 규칙. CLAUDE.md 는 이것을 불러오는 한 줄
 ├── *.md            현재 쓰는 정리 문서
 ├── docs/           자료 읽기 노트 · 결정 로그 · 앱 입력 명세 · 그림
 ├── prep/           데이터 적재 · 입력 변환 · 모델 · 기록 (앱이 쓰는 코드)
@@ -122,6 +123,8 @@ python_modeling/
 | `flow.js` | **실제 `index.html` 의 자바스크립트를 꺼내 돌린다.** 브라우저 없이. 사건이 맞는 때에 맞는 이름으로 나가나 |
 | `check_bundle.py` | `.vercelignore` 허용 목록이 맞는지 — 보낼 것이 다 가고, **목록에 없는 것이 섞이지 않는지** (양방향) |
 | `check_deploy.py` | **배포 번들만으로 도는지** — sklearn·scipy·joblib·data 를 막고 전체 경로를 돌린다. 빌드 때 돈다 — D-058·D-060 |
+| `check_photo.py` | 결과지 사진 API — 읽은 글을 값으로 바꾸는 규칙, 여러 장 합치기, 예측. Gemini 는 모의 응답을 쓴다 |
+| `make_photo_samples.py` · `make_form_samples.py` | 사진 시험용 가상 결과지. 앞의 것은 단순한 표, 뒤의 것은 **실제 양식의 배치**를 닮게 그린다. 채점은 `eda/16_photo_extract.py` |
 | `check_dev24.py` | 2024년 학습 절반을 더한 자료가 **test 절반을 막는지**, 2022–23년과 같은 코드로 들어오는지 |
 | `_reverse.py` | 원자료 → 앱 답 역변환. 검산 둘이 함께 쓴다. 실행하지 않는다 |
 
@@ -160,6 +163,8 @@ python3 prep/app_input.py              # 44/44
 이 저장소를 받은 사람에게는 없는 폴더다. 지난 단계 문서와 사전 기록을 둔다.
 지금도 유효한 결정은 `decisions_소급기록.md`(D-001~022)와 `decisions.md`(D-023~)에 있고, 나머지는 지금
 결정과 다를 수 있다.
+
+드러난 문제와 원인, 그때 내린 판단은 `문제기록.md`(P-001~)에 모은다. 언제 적는지는 `AGENTS.md` 에 있다.
 
 ## data/ — 데이터 (**git 밖**)
 

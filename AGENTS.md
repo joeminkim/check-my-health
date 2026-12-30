@@ -6,6 +6,15 @@
 - 2026-12-15부터 2024년은 조사구 절반씩 test와 학습으로 나뉜다. test 절반은 위 규칙을 그대로 따르고, 학습 절반은 분할 목록이 커밋된 뒤에만 개발에 쓴다. 자세한 규칙은 정책 문서의 "설계 변경" 절을 따른다.
 - 2024년에 관해 이미 확인한 집계와 그 사용 범위는 정책 문서의 기록을 따른다.
 
+## 문제가 드러나면 기록한다 (2026-12-30 정함)
+
+앱이나 분석에서 문제가 드러나면 `archive/문제기록.md` 에 **어떤 문제였고, 무엇이 원인이었고, 어떤 판단을 내렸는지**를 적는다. 쓰는 형식은 그 파일 머리에 있다.
+
+- 고친 작업을 마치기 전에 적는다. 고치지 않기로 했거나 못 고친 것도 적는다.
+- `archive/` 는 git 밖이고 본 폴더(`python_modeling`)에만 있다. worktree 에서도 그 파일에 쓴다. 커밋하지 않는다.
+
+규칙은 이 파일(`AGENTS.md`)에만 쓴다. `CLAUDE.md` 는 이 파일을 불러오는 한 줄이다.
+
 ## 커밋 메시지 (2026-12-19 정함)
 
 `<type>(<scope>): <한글 제목>` — 타입과 범위는 영어, 제목은 한글. 본문은 **0~3줄.**
@@ -43,7 +52,7 @@ python3 checks/check_event.py          # 83/83
 node    checks/flow.js                 # 83/83 (화면을 실제로 돌려 본다)
 python3 checks/check_cards.py          # 98/98 (카드 셋 · /api/cards)
 python3 checks/check_deploy.py         # 29/29 (배포 번들만으로 · 빌드 때)
-python3 checks/check_photo.py          # 132/132 (결과지 사진 · 모의 Gemini · -O 로도 같아야 한다)
+python3 checks/check_photo.py          # 151/151 (결과지 사진 · 모의 Gemini · -O 로도 같아야 한다)
 python3 prep/app_input.py              # 87/87
 ```
 
