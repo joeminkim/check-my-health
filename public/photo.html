@@ -54,6 +54,16 @@ canvas{display:block;width:100%;height:auto}
 article p{margin:0}
 /* 숫자에 색을 입히지 않는다 — 색 등급은 그 자체가 경계다 */
 b{display:block;margin-top:4px;font-size:32px;line-height:40px;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+/* 기준 표와 출처는 index.html 의 결과 카드와 같은 모양이다 */
+.crit{width:100%;border-collapse:collapse;font-size:14px;line-height:20px;margin:16px 0 8px;border-top:1px solid var(--line)}
+.crit th{text-align:left;font-weight:600;color:var(--ink2);padding:14px 8px 8px 0}
+.crit td{padding:4px 8px 0 0;vertical-align:top}
+.crit :is(th,td):last-child{text-align:right;padding-right:0;font-variant-numeric:tabular-nums}
+.crit strong{font-weight:600}
+article .src{font-size:13px;line-height:19px;margin-bottom:14px}
+article .fine{font-size:14px;line-height:21px}
+article .said{margin-top:8px}
+.said strong{color:var(--ink)}
 button:focus-visible,input:focus,select:focus{outline:2px solid var(--accent);outline-offset:2px}
 @media(max-width:500px){.questions{grid-template-columns:1fr}.grid label{font-size:14px}}
 </style>
@@ -92,7 +102,12 @@ button:focus-visible,input:focus,select:focus{outline:2px solid var(--accent);ou
 </main>
 <script>
 const $=id=>document.getElementById(id), form=$('form'), field=k=>form.elements.namedItem(k);
-const targets={hba1c:6.1,uric:'7.0',acr:30};
+// 추정하는 항목. 기준과 출처의 근거는 docs/photo_targets.md 「예측 대상 셋」에 있다.
+const targets={
+  hba1c:{test:'당화혈색소 검사를',item:'당화혈색소',limit:'6.1% 이상',src:'2025 대한당뇨병학회 합의문 (추가 검사를 고려하는 기준)'},
+  uric:{test:'요산 검사를',item:'혈중 요산',limit:'7.0mg/dL 이상 (남녀 같은 기준)',src:'질병관리청 국가건강정보포털 「통풍」'},
+  acr:{test:'이 소변 검사를',item:'소변 알부민/크레아티닌비',limit:'30mg/g 이상',src:'KDIGO 2024 만성콩팥병 진료지침, 2025 대한당뇨병학회 진료지침'},
+};
 const questions={pregnant:'검사 당시 임신 중이었나요?',fasted:'8시간 이상 공복이었나요?',diabetes:'당뇨 진단 또는 치료 이력이 있나요?',menstruating:'검사 당시 생리 중이었나요?'};
 let fields,enabled;
 function notify(text,bad=false){$('status').textContent=text;$('status').className=bad?'bad':''}
@@ -238,6 +253,16 @@ $('read').onclick=async()=>{
     e instanceof TypeError||e instanceof SyntaxError?'서버에 연결하지 못했어요. 잠시 뒤 다시 시도해 주세요.':e.message,true)}
   finally{done();controls.forEach(el=>el.disabled=false);$('consent').checked=false;$('read').disabled=true}
 };
+function estimate(t,p){
+  const n=Math.round(p);
+  return `<b>${p<.05?'&lt; 0.1%':p>=99.95?'&gt; 99.9%':p.toFixed(1)+'%'}</b>
+    <p class="said">검진 수치가 비슷한 사람 100명이 ${t.test} 한 번 받는다면, ${n?
+      `<strong>약 ${n}명</strong>이 아래 기준에 해당할 것으로 예상돼요.`:
+      '아래 기준에 해당하는 사람은 <strong>1명이 안 될</strong> 것으로 예상돼요.'}</p>
+    <table class="crit"><thead><tr><th>검사 항목</th><th>해당 기준</th></tr></thead>
+    <tbody><tr><td>${t.item}</td><td><strong>높음</strong> · ${t.limit}</td></tr></tbody></table>
+    <p class="src">— ${t.src}</p><p class="fine">이 결과는 진단이 아니에요.</p>`;
+}
 form.onsubmit=async e=>{
   e.preventDefault();
   const data={};
@@ -254,15 +279,15 @@ form.onsubmit=async e=>{
       const card=document.createElement('article');
       const title=document.createElement('h3');title.textContent=name;card.append(title);
       const label=document.createElement('p'),value=document.createElement('b');
+      if('probability' in r){card.insertAdjacentHTML('beforeend',estimate(targets[k],r.probability*100));box.append(card);continue}
       if('measured' in r){label.textContent='검진표에 적힌 값';value.textContent=r.measured+' '+unit}
-      else if(r.reason){label.textContent=r.reason}
-      else{
-        label.textContent='한 번의 검사에서 '+targets[k]+' '+unit+' 이상일 추정 확률';
-        const p=r.probability*100;
-        value.textContent=p<.05?'< 0.1%':p>=99.95?'> 99.9%':p.toFixed(1)+'%';
-      }
+      else label.textContent=r.reason;
       card.append(label,value);box.append(card);
     }
+    // 몇 % 부터 받으라고 선을 긋지 않는다. 추정한 항목이 있을 때만 받아볼 수 있다고 알린다.
+    const guessed=Object.keys(result).filter(k=>'probability' in result[k]).map(k=>targets[k].item);
+    if(guessed.length)
+      box.insertAdjacentHTML('beforeend',`<p id="next">정확히 알고 싶다면 병원에서 ${guessed.join(', ')} 검사를 받아볼 수 있어요.</p>`);
     box.hidden=false;box.focus();box.scrollIntoView();
   }catch(e){$('error').textContent=e.message}
   finally{active.forEach(el=>el.disabled=false)}

@@ -32,7 +32,11 @@ with TestClient(app) as client, patch.dict(os.environ, GEMINI_API_KEY=""):
     def predict(**overrides):
         return client.post("/api/photo/predict", json=sample | overrides)
 
-    check(client.get("/photo.html").status_code == 200)
+    page_html = client.get("/photo.html")
+    check(page_html.status_code == 200)
+    # 추정 결과에는 기준과 진단이 아니라는 안내가 함께 나와야 한다.
+    for text in ["6.1% 이상", "7.0mg/dL 이상", "30mg/g 이상", "이 결과는 진단이 아니에요."]:
+        check(text in page_html.text, text)
     check(not client.get("/api/photo/fields").json()["enabled"])
     result = predict().json()
     print(result)
