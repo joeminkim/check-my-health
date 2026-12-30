@@ -106,6 +106,7 @@ with TestClient(app) as client, patch.dict(os.environ, GEMINI_API_KEY=""):
             ("upro", "음성(-)", "", 0), ("upro", "음성 (−)", "", 0), ("upro", "약양성(±)", "", 1),
             ("upro", "±", "", 1), ("upro", "+", "", 2), ("upro", "+1", "", 2), ("upro", "＋１", "", 2),
             ("upro", "양성(+1)", "", 2), ("upro", "음성(+)", "", None), ("upro", "+-", "", None),
+            ("upro", "정상", "", 0), ("upro", "경계", "", 1), ("upro", "단백뇨 의심", "", 2), ("upro", "의심", "", None),
             ("upro", "+?", "", None)]:
         got = read([dict(code=code, raw=raw, unit=unit)])
         check(got == ({} if expected is None else {code: expected}), (code, raw, unit, got))
@@ -120,13 +121,30 @@ with TestClient(app) as client, patch.dict(os.environ, GEMINI_API_KEY=""):
             ("hb", "5.8", "g/dL", "당화혈색소", False), ("hba1c", "5.8", "%", "HbA1c", True),
             ("hba1c", "14.1", "%", "혈색소", False), ("acr", "7.7", "mg/g", "소변 알부민/크레아티닌비", True)]:
         check(bool(read([dict(code=code, raw=raw, unit=unit, label=label)])) == filled, (code, label))
+    # 한 칸에 두 값이면 검사명에 적힌 순서로 나눈다. 순서를 모르거나 단위가 맞지 않으면 비운다.
+    for label, raw, unit, codes, want in [
+            ("키(cm) 및 몸무게(kg)", "174.2 / 78.6", "cm / kg", "ht wt", [174.2, 78.6]),
+            ("키(cm) 및 몸무게(kg)", "174.2 / 78.6", "", "ht wt", [174.2, 78.6]),
+            ("몸무게(kg) / 키(cm)", "78.6/174.2", "", "ht wt", [174.2, 78.6]),
+            ("신장/체중", "174.2cm / 78.6kg", "cm/kg", "ht wt", [174.2, 78.6]),
+            ("고혈압 (수축기/이완기)", "128 / 82 mmHg", "mmHg", "sbp dbp", [128, 82]),
+            ("이완기/수축기", "82/128", "㎜Hg", "sbp dbp", [128, 82]),
+            ("신장/체중", "174.2 / 78.6", "", "ht wt", None), ("신장/체중", "78.6/174.2", "kg/cm", "ht wt", None),
+            ("측정값", "128/82", "mmHg", "sbp dbp", None), ("수축기/이완기", "128/82/70", "mmHg", "sbp dbp", None),
+            ("수축기/이완기", "<128/82", "mmHg", "sbp dbp", None)]:
+        got = read([dict(code=k, label=label, raw=raw, unit=unit) for k in codes.split()])
+        check(got == (dict(zip(codes.split(), want)) if want else {}), (label, raw, unit, got))
+    # 체질량지수를 몸무게라고 적어도 진짜 몸무게는 남는다.
+    check(read([dict(code="wt", label="체중", raw="72.1", unit="kg"),
+                dict(code="wt", label="체질량지수", raw="24.0", unit="kg/m²")]) == {"wt": 72.1})
     # 이번 결과의 열에서 읽은 값만 채운다.
     for columns, column, filled in [
             (["2024-10", "2026-11", "2022-09"], "2026-11", True), (["2024-10", "2026-11"], "2024-10", False),
             (["이번 결과", "지난 결과"], "이번 결과", True), (["이번 결과", "지난 결과"], "지난 결과", False),
             (["A", "B"], "A", False), (["2026-11", "2026-11"], "2026-11", False),
             (["2026-99", "2026-11"], "2026-11", False), (["2024-10 (과거)"], "2024-10 (과거)", False),
-            ([], "", True)]:
+            (["검사결과", "판정"], "검사결과", True), (["검사결과", "판정"], "판정", False),
+            (["2026-11", "2024-10", "참고치"], "2026-11", True), ([], "", True)]:
         check(bool(read([glu | dict(column=column)], columns)) == filled, (columns, column))
     # 여러 장은 한 번만 호출하고, 받은 순서대로 60초까지 기다린다.
     glu, uric, hb = (lambda v, k=k, u=u: dict(code=k, raw=v, unit=u)

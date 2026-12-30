@@ -5,6 +5,7 @@
     python3 eda/16_photo_extract.py --send    없는 답만 Gemini 에 보낸다 (한 번에 최대 10번)
     ... --only set_                           여러 장 묶음만
     ... --kind clean                          촬영본 대신 깨끗한 원본
+    ... --dir form_samples                    data/interim 안의 다른 그림 폴더
 
 앱의 extract() 를 그대로 부르고 네트워크만 가로챈다. 틀린 값과 빈칸을 따로 센다.
 받은 답은 data/interim/photo_samples/answers/ 에 남긴다. 이름에 요청의 해시가 들어 있어
@@ -30,7 +31,7 @@ import photo_extract
 
 DIR = ROOT / "data/interim/photo_samples"
 MAX_CALLS = 10
-SETS = ("blood", "body", "body_undated", "lastyear", "basic_dated")   # 묶음으로만 보내는 쪽
+SETS = {"photo_samples": ("blood", "body", "body_undated", "lastyear", "basic_dated")}   # 폴더마다 묶음으로만 보내는 쪽
 
 
 class NotSaved(Exception):
@@ -86,11 +87,14 @@ def api_key():
 
 
 def main():
+    global DIR
     p = argparse.ArgumentParser()
     p.add_argument("--send", action="store_true")
     p.add_argument("--only", default="", help="이름이 이렇게 시작하는 것만. 예: set_")
     p.add_argument("--kind", choices=["photo", "clean"], default="photo")
+    p.add_argument("--dir", default=DIR.name, help="data/interim 안의 폴더. expected.json 이 있어야 한다")
     a = p.parse_args()
+    DIR = DIR.parent / a.dir
     # 채점기가 틀린 값과 빈칸을 가르는지 먼저 본다.
     if score({"glu": 96, "alt": 52, "acr": 1, "ast": 4}, {"glu": 103, "alt": 52, "hb": 14, "ast": {"빈칸 허용": 48},
              "crea": {"빈칸 허용": 1}}) != (1, {"glu": (96, 103), "acr": (1, None), "ast": (4, 48)}, ["hb"]):
@@ -99,7 +103,7 @@ def main():
     gemini = Gemini(a.send)
     n, total = 0, [0, 0, 0]
     for name, want in json.loads((DIR / "expected.json").read_text()).items():
-        if not name.endswith(f"_{a.kind}.jpg") or name.removesuffix(f"_{a.kind}.jpg") in SETS or not name.startswith(a.only):
+        if not name.endswith(f"_{a.kind}.jpg") or name.removesuffix(f"_{a.kind}.jpg") in SETS.get(a.dir, ()) or not name.startswith(a.only):
             continue
         gemini.name = Path(name).stem
         try:
@@ -118,7 +122,8 @@ def main():
         tokens = saved["응답"].get("usageMetadata", {}).get("candidatesTokenCount", "?")
         print(f"{name:20} 맞음 {right} (필수 {must}) · 틀림 {wrong or 0} · 빈칸 {blank or 0}"
               f" · {saved['초']}초 · 출력 {tokens}토큰")
-    for name, want in json.loads((DIR / "expected_sets.json").read_text()).items():
+    sets = DIR / "expected_sets.json"
+    for name, want in (json.loads(sets.read_text()) if sets.exists() else {}).items():
         if not name.startswith(a.only):
             continue
         gemini.name = f"{name}_{a.kind}"

@@ -42,8 +42,16 @@ EXAM_DAY = re.compile("검사|검진|채혈|채취|collect|exam|test", re.I)
 OTHER_DAY = re.compile("발행|발급|출력|판정|보고|생년|birth|print|report|issue", re.I)
 URINE = re.compile(r"소변|요중|urin|^요(?!산)", re.I)
 BLOOD = {"glu", "ast", "alt", "hb", "crea", "hba1c", "uric"}
+# Gemini 가 결과 열로 잘못 넣기도 하는 열. 결과 열로 세면 이번 결과의 열을 정하지 못해 그 쪽을 다 버린다.
+NOT_RESULT = re.compile("판정|H/L|L/H|flag|단위|unit|참고치|참고범위|정상범위|reference", re.I)
+# 국가검진 결과통보서는 두 값을 한 칸에 적는다. 어느 쪽이 무엇인지는 검사명에 적힌 순서로 정한다.
+PAIR = re.compile(r"([0-9]+(?:\.[0-9]+)?)\s*(?:cm|㎝)?\s*/\s*([0-9]+(?:\.[0-9]+)?)\s*(?:kg|㎏|mmHg|㎜Hg)?", re.I)
+PAIRS = [{"ht": "키|신장|height", "wt": "몸무게|체중|weight"},
+         {"sbp": "수축기|최고|systolic", "dbp": "이완기|최저|diastolic"}]
+BMI = re.compile("체질량|BMI", re.I)
 # 목록에 있는 표기만 받는다. ±(경계)와 +(양성)는 다른 값이라 비슷한 글자를 추측하지 않는다.
-PROTEIN = {"음성": 0, "-": 0, "음성(-)": 0,
+# 정상·경계·단백뇨 의심은 국가검진 결과통보서의 체크 상자다. 실시기준 별표 4 에서 음성·약양성·양성과 같다.
+PROTEIN = {"음성": 0, "-": 0, "음성(-)": 0, "정상": 0, "경계": 1, "단백뇨의심": 2,
            "±": 1, "+/-": 1, "미량": 1, "약양성": 1, "미량(±)": 1, "약양성(±)": 1,
            "양성": 2, "+": 2, "++": 2, "+++": 2, "++++": 2,
            "1+": 2, "2+": 2, "3+": 2, "4+": 2, "+1": 2, "+2": 2, "+3": 2, "+4": 2,
@@ -77,6 +85,22 @@ def newest(columns):
     return dates.index(max(dates)) if dates.count(max(dates)) == 1 else None
 
 
+def split(k, raw, label, unit):
+    """'174.2 / 78.6' 에서 k 의 값과 단위만 고른다. 두 값이 아니거나 순서를 모르면 그대로 돌려준다."""
+    names = next((p for p in PAIRS if k in p), None)
+    both = PAIR.fullmatch(raw)
+    if not names or not both:
+        return raw, unit
+    at = {c: m.start() for c, name in names.items() if (m := re.search(name, label, re.I))}
+    if len(at) < 2:
+        return raw, unit
+    i = sorted(at, key=at.get).index(k)
+    units = unit.split("/")
+    if not unit:                               # 단위가 검사명에 있다: 키(cm) 및 몸무게(kg)
+        units = re.findall(r"\((cm|kg|mmhg)\)", label.lower())
+    return both[i + 1], units[i] if len(units) == 2 else units[0] if len(units) == 1 else ""
+
+
 def read(row, column):
     """한 줄 → 값. 열·검사명·부등호·단위·숫자 중 하나라도 의심스러우면 None."""
     k, raw = row["code"], row["raw"].strip()
@@ -86,7 +110,7 @@ def read(row, column):
     if k in BLOOD and URINE.search(label) or (k == "hba1c") != bool(re.search("당화|a1c", label, re.I)):
         return None
     _, unit, low, high = FIELDS[k]
-    got = normalize(row["unit"]).lower()
+    raw, got = split(k, raw, label, normalize(row["unit"]).lower())
     if k in ("ast", "alt") and got == "iu/l":  # 효소 활성도에서는 U/L 과 같은 단위다
         got = "u/l"
     if got != unit.lower():
@@ -104,8 +128,9 @@ def pick(data):
     i = newest(columns)
     if i is None:
         return {}
-    codes = [r["code"] for r in data["rows"]]
-    values = {r["code"]: read(r, columns[i]) for r in data["rows"] if codes.count(r["code"]) == 1}
+    rows = [r for r in data["rows"] if not BMI.search(r["label"])]   # 체질량지수를 몸무게로 적기도 한다
+    codes = [r["code"] for r in rows]
+    values = {r["code"]: read(r, columns[i]) for r in rows if codes.count(r["code"]) == 1}
     return {k: v for k, v in values.items() if v is not None}
 
 
@@ -129,6 +154,8 @@ def combine(pages):
 
 def merge(pages):
     """가장 최근 검사일의 쪽만 합친다. 날짜가 없는 쪽은 같은 검사인지 사람에게 묻는다. 쪽 번호는 1부터."""
+    pages = [p | {"columns": [c for c in p["columns"] if not NOT_RESULT.fullmatch(normalize(c))] or p["columns"]}
+             for p in pages]
     read = {n: (day(p), pick(p)) for n, p in enumerate(pages, 1)}
     unread = [n for n, (_, v) in read.items() if not v]
     read = {n: r for n, r in read.items() if r[1]}
