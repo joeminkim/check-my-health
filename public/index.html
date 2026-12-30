@@ -64,8 +64,7 @@ header{position:sticky;top:0;z-index:5;background:#fff;margin:0 -20px;padding:14
    되고, 띠가 두꺼워진 만큼 질문이 화면 밖으로 밀린다. 대화 맨 위에 두면
    한 번 읽히고 위로 밀려 올라간다. */
 .hero{font-size:20px;line-height:28px;font-weight:700;letter-spacing:-.3px;margin:0 0 20px}
-.alt{color:var(--accent);text-underline-offset:3px}
-.altnote{font-size:13px;line-height:19px;color:var(--ink2);margin:4px 0 28px}
+.alt{display:inline-block;color:var(--accent);text-underline-offset:3px;margin:0 0 28px}
 .turn{display:flex;flex-direction:column;align-items:flex-start;gap:8px;margin:0 0 20px}
 .who{display:flex;align-items:center;gap:6px;margin:0 0 10px;font-size:14px;font-weight:700;line-height:20px}
 .who svg{width:22px;height:22px;flex:none}
@@ -434,7 +433,7 @@ function shown(q){                      // 사용자가 고른 보기의 글자
 /* ── 그리기. 상태에서 전부 다시 그린다 — 쌓지 않아서 어긋날 수 없다 ── */
 function draw(){
   let h = `<h1 class="hero">건강검진 전에, 내 건강을 미리 살펴보세요</h1>`
-    + '<a class="alt" href="/photo.html">검진 결과지로 알아보기 →</a><p class="altnote">연구용 추정 결과이며 진단이 아닙니다.</p>'
+    + '<a class="alt" href="/photo.html">검진 결과지로 알아보기 →</a>'
     + WHO + say(
     "바쁜 일상에 건강을 챙기기 쉽지 않죠. 나이, 키와 몸무게, 생활습관처럼 평소에 아는 정보로 몇 가지 질문에 답해 보세요.",
     "혈액검사 수치가 기준을 벗어날 가능성을 퍼센트로 보여드려요.");
