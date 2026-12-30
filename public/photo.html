@@ -32,7 +32,7 @@ button:disabled{opacity:.55;cursor:default}
 .primary:hover{background:var(--accent2)}
 .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px 12px}
 .grid label{font-size:15px;display:flex;flex-direction:column;justify-content:end;gap:4px}
-input:not([type=checkbox]),select{width:100%;min-width:0;font-size:16px;border-color:var(--edge)}
+input:not([type=checkbox]),select{width:100%;height:50px;min-width:0;font-size:16px;border-color:var(--edge)}
 input[type=checkbox]{accent-color:var(--accent);width:18px;height:18px;vertical-align:middle}
 .actions{display:flex;gap:8px;flex-wrap:wrap;margin:16px 0}
 #images{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:12px;margin:16px 0}
@@ -68,8 +68,8 @@ button:focus-visible,input:focus,select:focus{outline:2px solid var(--accent);ou
 <input hidden id="file" type="file" accept="image/jpeg,image/png" multiple>
 <div id="preview" hidden>
 <div id="images"></div>
-<p>이름, 생년월일, 등록번호, 바코드 등은 기기에서 가린 뒤 선택해 주세요. 사진은 Google Gemini로 전송됩니다. 앱은 사진과 입력값을 저장하지 않아요.</p>
-<label><input type="checkbox" id="consent"> 개인정보가 없는 가상 검진표이며 외부 전송에 동의합니다.</label>
+<p>이름, 생년월일, 등록번호, 바코드 등은 기기에서 가린 뒤 선택해 주세요. 앱은 사진과 입력값을 저장하지 않아요.</p>
+<label><input type="checkbox" id="consent"> 수치를 읽기 위해 검진 결과지 사진을 Google Gemini로 전송하는 데 동의합니다.</label>
 <div class="actions"><button id="read" disabled>사진에서 수치 읽기</button><button id="remove">사진 지우기</button></div>
 </div>
 <div role="status" id="status">입력 항목을 불러오는 중…</div>
@@ -121,7 +121,7 @@ async function init(){
   form.hidden=false;
   $('sample').disabled=false;
   $('choose').disabled=!enabled;
-  notify(enabled?'가상 검진표만 사용하세요. 새 사진을 읽으면 기존 입력은 초기화됩니다.':'사진 인식이 꺼져 있어요. 직접 입력하거나 가상 예시로 체험해 보세요.');
+  notify(enabled?'새 사진을 읽으면 기존 입력은 초기화됩니다.':'사진 인식이 꺼져 있어요. 직접 입력하거나 가상 예시로 체험해 보세요.');
 }
 init().catch(()=>{notify('서버에 연결할 수 없어요. 새로고침해 주세요.',true)});
 function fill(values){
