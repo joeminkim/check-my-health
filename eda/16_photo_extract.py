@@ -2,7 +2,8 @@
 
     python3 checks/make_photo_samples.py      그림과 정답을 만든다
     python3 eda/16_photo_extract.py           저장된 답만 채점한다 (호출 0)
-    python3 eda/16_photo_extract.py --send    없는 답만 Gemini 에 보낸다 (한 번에 최대 6번)
+    python3 eda/16_photo_extract.py --send    없는 답만 Gemini 에 보낸다 (한 번에 최대 10번)
+    ... --only set_                           여러 장 묶음만
     ... --kind clean                          촬영본 대신 깨끗한 원본
 
 앱의 extract() 를 그대로 부르고 네트워크만 가로챈다. 틀린 값과 빈칸을 따로 센다.
@@ -28,7 +29,8 @@ sys.path.insert(0, str(ROOT / "prep"))
 import photo_extract
 
 DIR = ROOT / "data/interim/photo_samples"
-MAX_CALLS = 6
+MAX_CALLS = 10
+SETS = ("blood", "body", "body_undated", "lastyear", "basic_dated")   # 묶음으로만 보내는 쪽
 
 
 class NotSaved(Exception):
@@ -86,6 +88,7 @@ def api_key():
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--send", action="store_true")
+    p.add_argument("--only", default="", help="이름이 이렇게 시작하는 것만. 예: set_")
     p.add_argument("--kind", choices=["photo", "clean"], default="photo")
     a = p.parse_args()
     # 채점기가 틀린 값과 빈칸을 가르는지 먼저 본다.
@@ -96,12 +99,12 @@ def main():
     gemini = Gemini(a.send)
     n, total = 0, [0, 0, 0]
     for name, want in json.loads((DIR / "expected.json").read_text()).items():
-        if not name.endswith(f"_{a.kind}.jpg"):
+        if not name.endswith(f"_{a.kind}.jpg") or name.removesuffix(f"_{a.kind}.jpg") in SETS or not name.startswith(a.only):
             continue
         gemini.name = Path(name).stem
         try:
             with patch.object(photo_extract, "urlopen", gemini):
-                got = photo_extract.extract((DIR / name).read_bytes(), key)
+                got = photo_extract.extract([(DIR / name).read_bytes()], key)["values"]
         except NotSaved:
             print(f"{name:20} 답 없음")
             continue
@@ -115,7 +118,24 @@ def main():
         tokens = saved["응답"].get("usageMetadata", {}).get("candidatesTokenCount", "?")
         print(f"{name:20} 맞음 {right} (필수 {must}) · 틀림 {wrong or 0} · 빈칸 {blank or 0}"
               f" · {saved['초']}초 · 출력 {tokens}토큰")
-    print(f"\n답 {n}장 · 맞음 {total[0]} · 틀림 {total[1]} · 빈칸 {total[2]} · 이번에 보낸 횟수 {gemini.calls}")
+    for name, want in json.loads((DIR / "expected_sets.json").read_text()).items():
+        if not name.startswith(a.only):
+            continue
+        gemini.name = f"{name}_{a.kind}"
+        try:
+            with patch.object(photo_extract, "urlopen", gemini):
+                got = photo_extract.extract([(DIR / f"{p}_{a.kind}.jpg").read_bytes() for p in want["pages"]], key)
+        except NotSaved:
+            print(f"{name:20} 답 없음")
+            continue
+        saved = json.loads(gemini.path.read_text())
+        right, wrong, blank = score(got["values"], want["values"])
+        n, total = n + 1, [x + y for x, y in zip(total, (right, len(wrong), len(blank)))]
+        same = all(sorted(got[k]) == want[k] for k in ("old", "undated", "conflict"))
+        print(f"{name:20} {len(want['pages'])}장 · 맞음 {right} (필수 {len(want['values'])}) · 틀림 {wrong or 0}"
+              f" · 빈칸 {blank or 0} · 쪽 구분 {'맞음' if same else '틀림 ' + str(got)} · {saved['초']}초"
+              f" · 출력 {saved['응답'].get('usageMetadata', {}).get('candidatesTokenCount', '?')}토큰")
+    print(f"\n답 {n}건 · 맞음 {total[0]} · 틀림 {total[1]} · 빈칸 {total[2]} · 이번에 보낸 횟수 {gemini.calls}")
 
 
 if __name__ == "__main__":

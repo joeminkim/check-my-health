@@ -1,8 +1,9 @@
-"""사진 인식 시험용 가상 결과지 6종을 만든다. 실제 사람·기관의 정보는 없다.
+"""사진 인식 시험용 가상 결과지를 만든다. 실제 사람·기관의 정보는 없다.
 
     python3 checks/make_photo_samples.py   →  data/interim/photo_samples/ (git 밖)
 
 결과지마다 깨끗한 원본(_clean)과 촬영 흉내(_photo)를 짝으로 만든다.
+여러 쪽짜리는 SETS 에 묶음과 정답을 따로 적는다.
 expected.json 은 extract() 가 돌려줘야 하는 값이다. 표의 행에 정답을 함께 적어 그림과 어긋나지 않게 한다.
 시드를 고정해 다시 돌려도 같은 그림이 나온다. 글꼴은 macOS 것이라 다른 OS 에서는 FONT 를 바꾼다.
 """
@@ -128,7 +129,57 @@ SAMPLES = {
             (["소변 알부민/크레아티닌비", "3 미만", "mg/g", "30 미만"], "acr", SKIP),
             (["요단백", "+?", "", "음성"], "upro", SKIP),
         ]),
+    # 7~10 은 여러 쪽 시험의 재료다. 아래 SETS 가 묶는다.
+    "blood": dict(
+        title="가상 건강검진 결과표 (1/2)", date="검진일: 2026-11-03    발행일: 2026-11-20", x=[80, 500, 700, 900],
+        head=["검사 항목", "결과", "단위", "참고치"],
+        rows=[
+            (["공복혈당", "94", "mg/dL", "70-99"], "glu", 94),
+            (["혈색소", "13.9", "g/dL", "13.0-17.0"], "hb", 13.9),
+            (["혈청 크레아티닌", "0.87", "mg/dL", "0.70-1.20"], "crea", 0.87),
+            (["AST", "22", "U/L", "0-40"], "ast", 22),
+            (["ALT", "27", "U/L", "0-41"], "alt", 27),
+        ]),
+    "body": dict(
+        title="가상 건강검진 결과표 (2/2)", date="검진일: 2026-11-03", x=[80, 500, 700, 900],
+        head=["검사 항목", "결과", "단위", "참고치"],
+        rows=[
+            (["신장", "172.4", "cm", ""], "ht", 172.4),
+            (["체중", "69.8", "kg", ""], "wt", 69.8),
+            (["허리둘레", "83.0", "cm", "90 미만"], "wc", 83.0),
+            (["수축기 혈압", "121", "mmHg", "120 미만"], "sbp", 121),
+            (["이완기 혈압", "76", "mmHg", "80 미만"], "dbp", 76),
+            (["요단백", "음성(-)", "", "음성"], "upro", 0),
+        ]),
+    # 2쪽에 검사일이 없고 발행일만 있다
+    "body_undated": dict(
+        title="가상 건강검진 결과표 (2/2)", date="발행일: 2026-11-20", x=[80, 500, 700, 900],
+        head=["검사 항목", "결과", "단위", "참고치"],
+        rows=[
+            (["신장", "172.4", "cm", ""], "ht", 172.4),
+            (["체중", "69.8", "kg", ""], "wt", 69.8),
+            (["허리둘레", "83.0", "cm", "90 미만"], "wc", 83.0),
+        ]),
+    # 작년 결과. 올해 1쪽에 없는 요산이 있어, 섞이면 바로 드러난다
+    "lastyear": dict(
+        title="가상 건강검진 결과표", date="검진일: 2025-10-28", x=[80, 500, 700, 900],
+        head=["검사 항목", "결과", "단위", "참고치"],
+        rows=[
+            (["공복혈당", "106", "mg/dL", "70-99"], "glu", 106),
+            (["혈청 요산", "7.6", "mg/dL", "3.4-7.0"], "uric", 7.6),
+            (["ALT", "49", "U/L", "0-41"], "alt", 49),
+        ]),
 }
+
+# 묶음 = (쪽, 지난 검사로 빼야 하는 사진 번호, 날짜를 물어야 하는 사진 번호)
+SETS = {
+    "set_same": (["blood", "body"], [], []),
+    "set_years": (["lastyear", "blood"], [1], []),
+    "set_undated": (["blood", "body_undated"], [], [2]),
+    "set_four": (["lastyear", "body", "basic_dated", "blood"], [1], []),
+}
+# 네 장짜리 묶음에서 겹치는 항목은 값이 서로 달라 비워야 한다
+SAMPLES["basic_dated"] = SAMPLES["basic"] | dict(date="검진일: 2026-11-03")
 
 
 def draw(s):
@@ -137,6 +188,7 @@ def draw(s):
     f = lambda size: ImageFont.truetype(FONT, size)
     d.text((80, 90), s["title"], font=f(46), fill="#111")
     d.text((80, 160), "시험용으로 지어낸 수치입니다. 실제 검사 결과가 아닙니다.", font=f(24), fill="#555")
+    d.text((80, 200), s.get("date", ""), font=f(26), fill="#111")
     y, step = 250, 92
     d.rectangle((60, y, W - 60, y + 64), fill="#e6ebf0")
     for x, t in zip(s["x"], s["head"], strict=True):
@@ -186,6 +238,17 @@ def main():
             img.save(OUT / f"{name}_{kind}.jpg", quality=88)       # 화면이 보내는 품질과 같다
             expected[f"{name}_{kind}.jpg"] = want
     (OUT / "expected.json").write_text(json.dumps(expected, ensure_ascii=False, indent=1))
+    sets = {}
+    for name, (pages, old, undated) in SETS.items():
+        seen = {}
+        for n, p in enumerate(pages, 1):
+            for code, v in expected[f"{p}_photo.jpg"].items():
+                if n not in old + undated:
+                    seen.setdefault(code, set()).add(v)
+        sets[name] = dict(pages=pages, old=old, undated=undated,
+                          values={k: min(v) for k, v in seen.items() if len(v) == 1},
+                          conflict=sorted(k for k, v in seen.items() if len(v) > 1))
+    (OUT / "expected_sets.json").write_text(json.dumps(sets, ensure_ascii=False, indent=1))
     for p in sorted(OUT.iterdir()):
         print(f"{p.stat().st_size:>9,}  {p.relative_to(ROOT)}")
 

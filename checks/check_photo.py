@@ -1,4 +1,5 @@
 """합성 입력과 가짜 Gemini 응답으로 사진에서 결과까지 검산한다."""
+import base64
 import io
 import json
 import os
@@ -57,17 +58,34 @@ with TestClient(app) as client, patch.dict(os.environ, GEMINI_API_KEY=""):
     check(client.post(path).status_code == 503)
     os.environ["GEMINI_API_KEY"] = "mock"
     check(client.post(path).status_code == 400)
-    headers = {"content-type": "image/jpeg", "x-photo-consent": "yes"}
-    check(client.post(path, headers=headers, content=b"bad").status_code == 400)
-    check(client.post(path, headers=headers, content=b"x"*3000001).status_code == 413)
+    jpg = b"\xff\xd8\xfftest\xff\xd9"
+
+    def post(content, sizes, **more):
+        return client.post(path, content=content, headers={
+            "content-type": "application/octet-stream", "x-photo-consent": "yes", "x-photo-sizes": sizes} | more)
+
+    check(post(b"bad", "3").status_code == 400)
+    check(post(b"x" * 4000001, "4000001").status_code == 413)
+    check(post(jpg, "9", **{"x-photo-consent": "no"}).status_code == 400)
+    # 크기 목록이 본문과 맞지 않거나 5장이면 받지 않는다. 가운데 한 장이 JPEG 가 아니어도 그렇다.
+    for content, sizes in [(jpg, "8"), (jpg, "10"), (jpg, ""), (jpg, "-9"), (jpg, "9,0"), (jpg * 2, "18,9"),
+                           (jpg * 2, "8,10"), (jpg * 5, "9,9,9,9,9"), (jpg + b"x" * 9 + jpg, "9,9,9")]:
+        check(post(content, sizes).status_code == 400, (len(content), sizes))
+
+    def send(pages, photos=None):
+        """가짜 Gemini 답을 넣고 앱의 응답과 Gemini 로 나간 요청을 받는다."""
+        n = photos or len(pages)
+        reply = {"candidates": [{"content": {"parts": [{"text": json.dumps({"pages": pages})}]}}]}
+        with patch.object(photo_extract, "urlopen", return_value=io.BytesIO(json.dumps(reply).encode())) as gemini:
+            r = post(b"".join(b"\xff\xd8\xff%d\xff\xd9" % i for i in range(n)), ",".join(["6"] * n))
+        return r, gemini
+
+    def page(rows, columns=("결과",), date="", date_label="검진일"):
+        base = dict(label="검사", column=columns[0] if columns else "", unit="", flag="", flag_header="")
+        return dict(date_label=date_label, date=date, columns=list(columns), rows=[base | r for r in rows])
 
     def read(rows, columns=("결과",)):
-        """가짜 Gemini 답을 넣고 앱이 채우는 값을 받는다."""
-        base = dict(label="검사", column=columns[0] if columns else "", unit="", flag="", flag_header="")
-        text = json.dumps(dict(columns=list(columns), rows=[base | r for r in rows]))
-        reply = {"candidates": [{"content": {"parts": [{"text": text}]}}]}
-        with patch.object(photo_extract, "urlopen", return_value=io.BytesIO(json.dumps(reply).encode())):
-            return client.post(path, headers=headers, content=b"\xff\xd8\xfftest\xff\xd9").json()
+        return send([page(rows, columns)])[0].json()["values"]
 
     check(read([dict(code=k, raw=v, unit=u) for k, v, u in [
         ("glu", "99", "mg/dL"), ("upro", "±", ""), ("hb", "132", "g/L"),
@@ -106,11 +124,49 @@ with TestClient(app) as client, patch.dict(os.environ, GEMINI_API_KEY=""):
             (["2026-99", "2026-11"], "2026-11", False), (["2024-10 (과거)"], "2024-10 (과거)", False),
             ([], "", True)]:
         check(bool(read([glu | dict(column=column)], columns)) == filled, (columns, column))
+    # 여러 장은 한 번만 호출하고, 받은 순서대로 60초까지 기다린다.
+    glu, uric, hb = (lambda v, k=k, u=u: dict(code=k, raw=v, unit=u)
+                     for k, u in [("glu", "mg/dL"), ("uric", "mg/dL"), ("hb", "g/dL")])
+    r, gemini = send([page([glu("99")], date="2026-11-03"), page([uric("6.1")], date="2026.11.3")])
+    check(gemini.call_count == 1 and gemini.call_args.kwargs["timeout"] == 60)
+    sent = json.loads(gemini.call_args.args[0].data)["contents"][0]["parts"]
+    check([base64.b64decode(p["inlineData"]["data"])[3:4] for p in sent if "inlineData" in p] == [b"0", b"1"])
+    none = dict(old=[], undated=[], unread=[], conflict=[])
+
+    def merged(*pages):
+        got = send(list(pages))[0].json()
+        both = got.pop("with_undated")
+        return got, both
+
+    check(merged(page([glu("99")], date="2026-11-03"), page([uric("6.1")], date="2026.11.3"))[0]
+          == none | dict(values={"glu": 99, "uric": 6.1}))
+    # 지난 검사는 사진 순서와 상관없이 뺀다. 표의 열 날짜가 표 밖의 날짜보다 먼저다.
+    check(merged(page([glu("96")], date="2025-11-03"), page([uric("6.1")], date="2026-11-03"))[0]
+          == none | dict(values={"uric": 6.1}, old=[1]))
+    check(merged(page([glu("99")], date="2026-11-03"), page([uric("6.1")], ["2025-11"], date="2026-11-03"))[0]
+          == none | dict(values={"glu": 99}, old=[2]))
+    check(merged(page([glu("99")], date="2026-11-03"), page([uric("6.1")], date="2026-11-24"))[0]["old"] == [1])
+    check(merged(page([glu("99")], date="2026-11-03"), page([uric("6.1")], ["2026-11"]))[0]["old"] == [])
+    # 날짜가 없거나 검사한 날인지 모르면 넣지 않고 묻는다.
+    for date, label in [("", ""), ("2026-11-03", "발행일"), ("2026-11-03", "검진 판정일"), ("2026-11-03", "")]:
+        got, both = merged(page([glu("99")], date="2026-11-03"), page([uric("6.1")], date=date, date_label=label))
+        check(got == none | dict(values={"glu": 99}, undated=[2]), (date, label))
+        check(both == dict(values={"glu": 99, "uric": 6.1}, conflict=[]))
+    check(merged(page([glu("99")]), page([uric("6.1")]))[0] == none | dict(values={}, undated=[1, 2]))
+    # 한 장이거나 읽은 쪽이 하나뿐이면 물을 것이 없다.
+    check(merged(page([glu("99")]))[0] == none | dict(values={"glu": 99}))
+    check(merged(page([glu("99")]), page([], []))[0] == none | dict(values={"glu": 99}, unread=[2]))
+    # 같은 날인데 값이 다르면 비우고 알린다. 같으면 채운다.
+    day = dict(date="2026-11-03")
+    check(merged(page([glu("99"), hb("14")], **day), page([glu("98"), hb("14.0")], **day))[0]
+          == none | dict(values={"hb": 14}, conflict=["glu"]))
+    check(send([page([glu("99")])], photos=2)[0].status_code == 502)   # 쪽 수가 사진 수와 다르다
     # Gemini 과부하는 사진 탓으로 읽히지 않게 따로 알린다.
-    for code, status, word in [(503, 503, "요청이 많아요"), (400, 502, "읽지 못했어요")]:
+    for code, status, word in [(503, 503, "요청량이 많으니 다시 시도해 주세요"), (400, 502, "읽지 못했어요")]:
         with patch.object(photo_extract, "urlopen", side_effect=HTTPError("", code, "", {}, None)):
-            r = client.post(path, headers=headers, content=b"\xff\xd8\xfftest\xff\xd9")
+            r = post(jpg, "9")
         check(r.status_code == status and word in r.json()["error"], (code, r.status_code))
     with patch.object(photo_extract, "urlopen", side_effect=TimeoutError):
-        check(client.post(path, headers=headers, content=b"\xff\xd8\xfftest\xff\xd9").status_code == 502)
+        r = post(jpg, "9")
+    check(r.status_code == 504 and "1분" in r.json()["error"])
 print(f"사진 API 검산 {ok}/{ok} 통과")

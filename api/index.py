@@ -26,6 +26,7 @@ Python 상한 500 MB 안에 들지만, **덜 가져가면 cold start 가 짧고 
 """
 from __future__ import annotations
 
+import itertools
 import json
 import logging
 import os
@@ -540,21 +541,30 @@ async def photo_extract_image(request: Request):
     key = os.getenv("GEMINI_API_KEY")
     if not key:
         return JSONResponse({"error": "사진 인식이 꺼져 있어요. 직접 입력해 주세요."}, status_code=503)
-    if request.headers.get("x-photo-consent") != "yes" or request.headers.get("content-type") != "image/jpeg":
+    # 사진 1~4장을 이어 붙여 받고, 장마다의 바이트 수를 헤더로 받는다. 폼 업로드는 의존성이 하나 는다.
+    sizes = request.headers.get("x-photo-sizes", "")
+    if (request.headers.get("x-photo-consent") != "yes"
+            or request.headers.get("content-type") != "application/octet-stream"
+            or not re.fullmatch(r"[0-9]{1,7}(,[0-9]{1,7}){0,3}", sizes)):
         return JSONResponse({"error": "사진 형식과 전송 동의를 확인해 주세요."}, status_code=400)
-    image = bytearray()
+    data = bytearray()
     async for part in request.stream():
-        if len(image) + len(part) > 3_000_000:
+        if len(data) + len(part) > 4_000_000:  # Vercel 이 받는 본문은 4.5 MB 까지다
             return JSONResponse({"error": "사진을 더 작게 잘라 주세요."}, status_code=413)
-        image.extend(part)
-    if not image.startswith(b"\xff\xd8\xff") or not image.endswith(b"\xff\xd9"):
+        data.extend(part)
+    ends = list(itertools.accumulate(int(n) for n in sizes.split(",")))
+    images = [bytes(data[a:b]) for a, b in zip([0, *ends], ends)]
+    if ends[-1] != len(data) or not all(
+            i.startswith(b"\xff\xd8\xff") and i.endswith(b"\xff\xd9") for i in images):
         return JSONResponse({"error": "JPEG 사진을 확인해 주세요."}, status_code=400)
     try:
-        values = await run_in_threadpool(photo_extract.extract, image, key)
+        values = await run_in_threadpool(photo_extract.extract, images, key)
     except HTTPError as e:
         if e.code == 503:                      # Gemini 과부하. 사진 탓으로 읽히지 않게 따로 알린다
-            return JSONResponse({"error": "지금 요청이 많아요. 잠시 뒤 다시 시도하거나 직접 입력해 주세요."}, status_code=503)
+            return JSONResponse({"error": "요청량이 많으니 다시 시도해 주세요."}, status_code=503)
         return JSONResponse({"error": "사진을 읽지 못했어요. 다시 시도하거나 직접 입력해 주세요."}, status_code=502)
+    except TimeoutError:
+        return JSONResponse({"error": "1분 안에 다 읽지 못했어요. 사진 수를 줄여 다시 시도하거나 직접 입력해 주세요."}, status_code=504)
     except Exception:
         return JSONResponse({"error": "사진을 읽지 못했어요. 다시 시도하거나 직접 입력해 주세요."}, status_code=502)
     return JSONResponse(values, headers={"Cache-Control": "no-store"})
