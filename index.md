@@ -39,7 +39,7 @@ python_modeling/
 ├── public/         화면 (index.html 설문 · photo.html 결과지 · og.png 링크 미리보기 그림)
 ├── checks/         검산 코드
 ├── html/           검토·발표용 한 장짜리 정리
-├── view_records.py 저장된 기록을 눈으로 본다. 화면에는 IP 를 안 찍지만 CSV 에는 그대로 담긴다. 테스트 기록은 `--test`
+├── view_records.py 저장된 기록을 눈으로 본다. 화면에는 IP 를 안 찍지만 CSV 에는 그대로 담긴다. 테스트 기록은 `--test`. 봇 같은 자동 접속은 빼고 센다
 ├── make_preview_image.py  public/og.png 를 그린다
 ├── pyproject.toml  배포 설정 단일 출처 — 진입점·의존성 고정·파이썬 3.12
 ├── .vercelignore   허용 목록. **원자료가 올라가지 않게 막는다**

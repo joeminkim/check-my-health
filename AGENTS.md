@@ -73,7 +73,7 @@ python3 checks/check_deploy.py         # 29/29 (배포 번들만으로 · 빌드
 python3 checks/check_photo.py          # 151/151 (결과지 사진 · 모의 Gemini · -O 로도 같아야 한다)
 python3 checks/check_bundle.py         # 8/8   (배포에 올라갈 파일 목록)
 python3 prep/app_input.py              # 87/87
-python3 prep/store.py                  # 19/19 (저장)
+python3 prep/store.py                  # 20/20 (저장)
 ```
 
 - 숫자나 사실을 보고하기 전에 그 명령을 직접 돌린다. 반올림된 표시값을 기대값으로 쓰지 않는다.

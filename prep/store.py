@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sys
 import time
 import urllib.error
@@ -107,6 +108,18 @@ def read_records(kind: str, limit: int = 50) -> list[dict]:
         return []
     lines = p.read_text(encoding="utf-8").splitlines()
     return [json.loads(x) for x in reversed(lines if limit < 0 else lines[-limit:])]
+
+
+# 브라우저는 모두 `Mozilla/` 로 시작한다. curl·Wget 같은 도구는 그렇지 않아 한꺼번에 걸린다.
+# `Mozilla/` 로 시작하는 봇은 이름으로 거른다. 일반 브라우저인 척하면 못 거른다.
+# 카카오톡 앱 안의 화면은 `KAKAOTALK`, 링크 미리보기를 긁는 쪽은 `kakaotalk-scrap` 이다.
+AUTOMATED = re.compile(r"^(?!Mozilla/)|headless|(?<!cu)bot|crawl|spider|scrap", re.I)
+
+
+def is_automated(d: dict) -> bool:
+    """사람이 아닌 접속인가. **저장할 때 거르지 않고 셀 때만 쓴다** — 규칙이 틀려도 원본이 남는다."""
+    agent = (d.get("connection") or {}).get("user-agent")
+    return bool(agent and AUTOMATED.search(agent))          # 정보가 없으면 빼지 않는다
 
 
 def flatten_record(d: dict) -> dict:
@@ -244,6 +257,14 @@ if __name__ == "__main__":
         chk("모르는 꼴을 막는다", False, "안 막았다")
     except ValueError:
         chk("모르는 꼴을 막는다", True)
+
+    agents = {"Mozilla/5.0 (X11; Linux x86_64) HeadlessChrome/159.0": True, "curl/8.5.0": True, "Wget/1.21.3": True,
+              "facebookexternalhit/1.1; kakaotalk-scrap/1.0": True, "Mozilla/5.0 (compatible; Googlebot/2.1)": True,
+              "Mozilla/5.0 (iPhone) Safari/604.1 KAKAOTALK/26.4.2 (INAPP)": False,
+              "Mozilla/5.0 (Macintosh) Chrome/159.0.0.0 Safari/537.36": False, None: False}
+    chk("자동 접속만 가려낸다",
+        all(is_automated({"connection": {"user-agent": a}}) == want for a, want in agents.items())
+        and not is_automated({}))
 
     # 테스트가 실제 기록에 섞이면 통계가 조용히 틀린다
     test_file = LOG_DIR / f"test_{kind}.jsonl"

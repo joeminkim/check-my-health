@@ -4,6 +4,9 @@
     python3 view_records.py answers    하나만
     python3 view_records.py --test     우리가 한 테스트만 (/?test=1 로 접속한 것)
 
+봇과 `curl` 같은 자동 접속은 빼고 보여주고, 몇 줄을 뺐는지 적는다. 원본과 CSV 에는 남는다
+(CSV 의 `automated` 칸). `--test` 에서는 빼지 않는다 — 우리 시험도 자동 브라우저로 한다.
+
 하는 일 둘.
   1. 화면에 표로 찍는다 — **IP 는 가린다.** 이 출력이 대화 기록에 남을 수 있다
   2. data/export/*.csv 로 떨어뜨린다 — 가리지 않은 전체. Numbers·엑셀로 열면 된다
@@ -50,9 +53,17 @@ for 종류 in 종류들:
 print(f"보는 곳: {어디}\n")
 
 for 종류 in 종류들:
-    줄들 = S.read_records(앞 + 종류, -1)
-    print(f"━━━ {앞}{종류} · {len(줄들)}줄 " + "━" * 40)
-    if not 줄들:
+    전부 = S.read_records(앞 + 종류, -1)
+    줄들 = 전부 if 앞 else [d for d in 전부 if not S.is_automated(d)]
+    뺀수 = len(전부) - len(줄들)
+    print(f"━━━ {앞}{종류} · {len(줄들)}줄 " + (f"(자동 접속 {뺀수}줄 뺌) " if 뺀수 else "") + "━" * 40)
+    if 종류 == "events":
+        # sid 는 화면을 열 때마다 새로 생긴다. 그래서 사람 수가 아니라 방문 횟수다.
+        # 결과지 화면은 이벤트를 보내지 않고, 배포 전의 기록은 한글 목록에 있어 여기서 빠진다.
+        방문 = {e: len({d.get("sid") for d in 줄들 if d.get("event") == e}) for e in ("open", "start", "finish")}
+        print(f"  Visit {방문['open']} · Response {방문['start']} · Result {방문['finish']}"
+              "   (survey only, since 2026-12-31 15:16 KST)\n")
+    if not 전부:
         print("  (없다)\n")
         continue
 
@@ -98,7 +109,7 @@ for 종류 in 종류들:
     # CSV — 가리지 않은 전체. 본인 자료이고 data/ 는 git 밖이다.
     # 펼치는 일은 `store.flatten_record` 에 맡긴다. 여기서 따로 쓰면 `export_records` 와
     # 어긋나는데, 실제로 어긋나 있었다 — 그쪽만 `cards` 목록을 못 펼쳤다.
-    납작 = [S.flatten_record(d) for d in 줄들]
+    납작 = [{**S.flatten_record(d), "automated": S.is_automated(d)} for d in 전부]
     열 = []
     for 한줄 in 납작:
         for k in 한줄:
