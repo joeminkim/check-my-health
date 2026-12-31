@@ -1,7 +1,7 @@
 """검산: 실제 데이터 ↔ 코드북 csv. 범주형 변수에 지침서에 없는 값이 나오는지, 데이터 열이 모두 코드북에 있는지 본다.
 실행: python_modeling 폴더에서 python checks/check_data_vs_codebook.py
 
-읽는 범위: 2022·2023년만 (docs/test_set_policy.md). 2024년을 읽던 줄은 아래에 주석으로 남겨 뒀다.
+읽는 범위: 2022·2023년만 (docs/test_set_policy.md). 2024년을 읽지 않는 이유는 아래 `YEARS` 위에 있다.
 
 2026-12-09 기준 예상 출력 (22·23년):
 - 데이터 열 723개가 모두 코드북에 있어야 함 ("코드북에 없는 열: []")
@@ -30,10 +30,8 @@ def expand(v):
 cb["var"] = cb["var"].map(expand); cb = cb.explode("var")
 cb["key"] = cb["var"].str.strip().str.lower()
 
-# 2026-12-09: 2024년 시험 데이터 운영 원칙(docs/test_set_policy.md)에 맞춰 22·23년만 읽는다.
-# 원래 코드 ↓ 아래 "예상 출력"의 2024년 항목(BM14_1이 2024년에는 9를 씀 등)은 이 줄로 확인한 것이다.
-# data = {y: pd.read_sas(f"{RAW}/hn{y}_all.sas7bdat", format="sas7bdat") for y in (22, 23, 24)}
-# 최종 평가 때 2024년을 포함해 다시 돌리려면 위 줄을 살리고 아래 줄을 주석 처리한다.
+# 2024년은 여기서 읽지 않는다 (docs/test_set_policy.md). 학습 절반은 prep/data_dev24.py 로만 읽고,
+# test 절반은 최종 평가에서만 연다.
 YEARS = (22, 23)
 data = {y: pd.read_sas(f"{RAW}/hn{y}_all.sas7bdat", format="sas7bdat") for y in YEARS}
 for d in data.values():

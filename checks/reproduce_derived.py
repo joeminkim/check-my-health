@@ -12,10 +12,8 @@ guide_notes.md 5-3절의 "3년 합계" 수치(HE_DM_HbA1c 1,323명 더 분류됨
 """
 import numpy as np, pandas as pd
 
-# 2026-12-09: 2024년 시험 데이터 운영 원칙(docs/test_set_policy.md)에 맞춰 22·23년만 읽는다.
-# 원래 코드 ↓ 문서에 적힌 "3년 합계" 수치(예: HE_DM_HbA1c 1,323명 더 분류됨)는 이 줄로 낸 것이다.
-# d = pd.concat([pd.read_sas(f'data/raw/hn{y}_all.sas7bdat', format='sas7bdat') for y in (22, 23, 24)], ignore_index=True)
-# 최종 평가 때 2024년을 포함해 다시 돌리려면 위 줄을 살리고 아래 줄을 주석 처리한다.
+# 2024년은 여기서 읽지 않는다 (docs/test_set_policy.md). 학습 절반은 prep/data_dev24.py 로만 읽고,
+# test 절반은 최종 평가에서만 연다.
 YEARS = (22, 23)
 d = pd.concat([pd.read_sas(f'data/raw/hn{y}_all.sas7bdat', format='sas7bdat') for y in YEARS], ignore_index=True)
 d.columns = [c.lower() for c in d.columns]
