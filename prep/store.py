@@ -60,6 +60,11 @@ def _append_file(key: str, line: str) -> bool:
         return False                            # Vercel 은 읽기전용이라 여기로 온다
 
 
+def _list_name(kind: str, sid) -> str:
+    """우리가 한 테스트는 `test_answers` 처럼 다른 목록에 남긴다. sid 는 검사 안 된 값일 수 있다."""
+    return f"test_{kind}" if isinstance(sid, str) and sid.startswith("test-") else kind
+
+
 def save_record(kind: str, content: dict) -> str:
     """한 줄 남긴다. 돌려주는 값은 **어디에 남겼는지** — upstash · file · log.
 
@@ -67,9 +72,10 @@ def save_record(kind: str, content: dict) -> str:
     """
     line = json.dumps({"time": time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime()),
                      "kind": kind, **content}, ensure_ascii=False, separators=(",", ":"))
-    if _push_upstash(kind, line):
+    name = _list_name(kind, content.get("sid"))
+    if _push_upstash(name, line):
         return "upstash"
-    if _append_file(kind, line):
+    if _append_file(name, line):
         return "file"
     # 마지막 수단. **내용은 버리고 실패한 사실만 찍는다.**
     #
@@ -161,6 +167,7 @@ if __name__ == "__main__":
     # 2026-12-31 전의 기록은 한글 이름(답·일·건의)의 목록에 따로 있다. `dump 답` 으로 뽑는다.
     # 뽑기:  python3 prep/store.py dump answers     원본 JSONL
     #        python3 prep/store.py dump answers csv 표로
+    #        python3 prep/store.py dump test_answers 우리가 한 테스트
     if len(sys.argv) > 2 and sys.argv[1] == "dump":
         print(export_records(sys.argv[2], sys.argv[3] if len(sys.argv) > 3 else "jsonl"))
         sys.exit(0)
@@ -237,6 +244,24 @@ if __name__ == "__main__":
         chk("모르는 꼴을 막는다", False, "안 막았다")
     except ValueError:
         chk("모르는 꼴을 막는다", True)
+
+    # 테스트가 실제 기록에 섞이면 통계가 조용히 틀린다
+    test_file = LOG_DIR / f"test_{kind}.jsonl"
+    test_file.unlink(missing_ok=True)
+    before = len(read_records(kind, -1))
+    pushed = []                                 # Upstash 로 갈 목록 이름. 운영은 이 길을 쓴다
+    globals()["_push_upstash"] = lambda name, line: (pushed.append(name), False)[1]
+    save_record(kind, {"sid": "test-abc"})
+    chk("test- sid 는 테스트 목록에만 남는다",
+        len(read_records(f"test_{kind}", -1)) == 1 and len(read_records(kind, -1)) == before
+        and pushed == [f"test_{kind}"])
+    for sid in ("abc-test-", None, 7):
+        save_record(kind, {"sid": sid})
+    chk("다른 sid 는 실제 목록에 남는다",
+        len(read_records(kind, -1)) == before + 3 and len(read_records(f"test_{kind}", -1)) == 1
+        and pushed[1:] == [kind] * 3)
+    globals()["_push_upstash"] = original_push
+    test_file.unlink(missing_ok=True)
 
     (LOG_DIR / f"{kind}.jsonl").unlink(missing_ok=True)
     print(f"\n{ok}/{ok + bad} 통과")

@@ -362,5 +362,31 @@ chk("보내기를 누르면 의견이 /api/suggest 로 나간다",
 
 // check_event.py 가 이 줄들을 진짜 서버에 그대로 넣어 본다
 if (process.env.FLOW_DUMP) console.log("보낸 이벤트 " + JSON.stringify(events()));
+
+/* 테스트 표시. 보낸 이벤트를 찍은 **뒤에** 둔다 — 화면을 새로 띄워 열림이 더 나간다. */
+console.log("\n[테스트 표시]");
+const stored = {};
+const define = (name, value) => Object.defineProperty(globalThis, name, { value, configurable: true });
+define("localStorage", { getItem: k => stored[k] ?? null, setItem: (k, v) => { stored[k] = v; },
+                         removeItem: k => { delete stored[k]; } });
+let address = "";
+define("history", { replaceState: (a, b, url) => { address = String(url); } });
+const visit = search => {
+  address = "https://example.test/" + search;
+  define("location", { search, href: address });
+  const sid = new Function(code + "\n;return SID;")();
+  return { sid, sent: lastEvent().sid, bar: !elements["testbar"].hidden, address };
+};
+const on = visit("?s=kakao&test=1"), again = visit(""), off = visit("?test=0"), after = visit("");
+localStorage.getItem = () => null;              // 저장이 조용히 안 되는 브라우저
+const broken = visit("?test=1");
+chk("?test=1 이면 test- sid 로 보내고 화면에 알린다",
+    on.sid.startsWith("test-") && on.sid.length <= 36 && on.sent === on.sid && on.bar
+    && broken.sid.startsWith("test-") && broken.bar, `(${on.sid})`);
+chk("주소에서 test 만 지우고, 다시 와도 테스트다",
+    on.address === "https://example.test/?s=kakao" && again.sid.startsWith("test-") && again.bar, `(${on.address})`);
+chk("?test=0 이면 꺼지고 꺼진 채로 남는다",
+    [off, after].every(v => !v.sid.startsWith("test-") && !v.bar), `(${off.sid})`);
+
 console.log(`\n${ok}/${ok + bad} 통과`);
 process.exit(bad ? 1 : 0);

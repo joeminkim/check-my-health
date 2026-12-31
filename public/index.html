@@ -52,6 +52,7 @@ header{position:sticky;top:0;z-index:5;background:#fff;margin:0 -20px;padding:14
   text-decoration:underline;text-underline-offset:3px}
 .sug{font-size:13px;color:var(--ink3)}
 .inv{color:var(--accent)}
+.testbar{font-size:13px;line-height:19px;margin:0;padding-bottom:10px;color:var(--ink)}
 .track{height:2px;background:var(--line)}
 .track i{display:block;height:100%;width:0;background:var(--accent);
   transition:width .45s cubic-bezier(.2,.7,.2,1)}
@@ -197,6 +198,7 @@ header{position:sticky;top:0;z-index:5;background:#fff;margin:0 -20px;padding:14
 <header>
   <div class="top"><p class="brand">검사를 받아볼 만한지</p><span class="side"><span class="stage" id="stage"></span><button type="button" class="sug" id="sug">의견 보내기</button></span>
 </div>
+  <p class="testbar" id="testbar" hidden><b>테스트 중</b> · 실제 사용자 기록과 따로 저장돼요 <a href="/?test=0">끄기</a></p>
   <div class="track" aria-hidden="true"><i id="bar"></i></div>
 </header>
 <main class="log" id="log" aria-live="polite"></main>
@@ -344,7 +346,25 @@ const applies = q => !q.when || q.when(A);
 const nextQ = () => Q.find(q => A[q.id] === undefined && applies(q));
 const answered = () => Q.filter(q => A[q.id] !== undefined && applies(q));
 
-const SID = (crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2)).slice(0, 12);
+/* 우리가 하는 테스트를 실제 사용자 기록과 가른다. `/?test=1` 로 켜고 `/?test=0` 으로 끈다.
+   브라우저가 기억하므로 결과지 화면에 다녀와도 남는다. 기억했으면 주소에서 지운다 —
+   그 주소를 그대로 공유하면 받은 사람의 기록까지 테스트로 빠진다.
+   sid 가 `test-` 로 시작하면 서버가 다른 목록에 남긴다 (prep/store.py). */
+const testParam = new URLSearchParams(globalThis.location?.search || "").get("test");
+let testMode = testParam === "1";
+try {
+  if (testParam === "1") localStorage.setItem("test", "1");
+  if (testParam === "0") localStorage.removeItem("test");
+  testMode = testMode || localStorage.getItem("test") === "1";
+  if (testParam !== null) {
+    const url = new URL(location.href);
+    url.searchParams.delete("test");
+    history.replaceState(null, "", url);
+  }
+} catch { /* 저장이 막힌 브라우저에서는 주소에 적힌 대로 이번 화면에만 쓴다 */ }
+document.getElementById("testbar").hidden = !testMode;
+
+const SID = (testMode ? "test-" : "") + (crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2)).slice(0, 12);
 
 /* ── 어디서 그만뒀나 ──────────────────────────────────────────────
    제출은 /api/cards 가 남긴다. 여기서는 **어디까지 갔는지**를 남긴다.

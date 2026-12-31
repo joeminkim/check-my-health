@@ -2,6 +2,7 @@
 
     python3 view_records.py            셋 다 꺼낸다
     python3 view_records.py answers    하나만
+    python3 view_records.py --test     우리가 한 테스트만 (/?test=1 로 접속한 것)
 
 하는 일 둘.
   1. 화면에 표로 찍는다 — **IP 는 가린다.** 이 출력이 대화 기록에 남을 수 있다
@@ -36,7 +37,8 @@ else:
 
 import store as S  # noqa: E402
 
-종류들 = sys.argv[1:] or ["answers", "events", "suggestions"]
+앞 = "test_" if "--test" in sys.argv else ""      # 목록과 CSV 이름 앞에 붙는다
+종류들 = [a for a in sys.argv[1:] if a != "--test"] or ["answers", "events", "suggestions"]
 for 종류 in 종류들:
     if 종류 in ("답", "일", "건의"):          # 항목 이름이 달라 여기서는 None 으로만 보인다
         sys.exit(f"'{종류}' 은 2026-12-31 전의 옛 기록이다. 이렇게 본다:\n"
@@ -48,8 +50,8 @@ for 종류 in 종류들:
 print(f"보는 곳: {어디}\n")
 
 for 종류 in 종류들:
-    줄들 = S.read_records(종류, -1)
-    print(f"━━━ {종류} · {len(줄들)}줄 " + "━" * 40)
+    줄들 = S.read_records(앞 + 종류, -1)
+    print(f"━━━ {앞}{종류} · {len(줄들)}줄 " + "━" * 40)
     if not 줄들:
         print("  (없다)\n")
         continue
@@ -107,7 +109,7 @@ for 종류 in 종류들:
     w = csv.DictWriter(버퍼, fieldnames=열, extrasaction="ignore")
     w.writeheader()
     w.writerows(납작)
-    경로 = 내보낼곳 / f"{종류}.csv"
+    경로 = 내보낼곳 / f"{앞}{종류}.csv"
     경로.write_text(버퍼.getvalue(), encoding="utf-8-sig")   # 엑셀이 한글을 읽게
     print(f"  → {경로}  ({len(열)}열 · {len(납작)}줄)\n")
 

@@ -39,7 +39,7 @@ python_modeling/
 ├── public/         화면 (index.html 설문 · photo.html 결과지 · og.png 링크 미리보기 그림)
 ├── checks/         검산 코드
 ├── html/           검토·발표용 한 장짜리 정리
-├── view_records.py 저장된 기록을 눈으로 본다. 화면에는 IP 를 안 찍지만 CSV 에는 그대로 담긴다
+├── view_records.py 저장된 기록을 눈으로 본다. 화면에는 IP 를 안 찍지만 CSV 에는 그대로 담긴다. 테스트 기록은 `--test`
 ├── make_preview_image.py  public/og.png 를 그린다
 ├── pyproject.toml  배포 설정 단일 출처 — 진입점·의존성 고정·파이썬 3.12
 ├── .vercelignore   허용 목록. **원자료가 올라가지 않게 막는다**
@@ -93,7 +93,7 @@ python_modeling/
 | `features.py` | ○ | 허용 목록 43개 열 → 입력 변수. 금지 열을 읽으면 멈춘다 |
 | `model.py` | ○ | **전처리 규칙의 유일한 출처.** 노트북도 여기서 가져다 쓴다. 학습·저장·불러오기. 예측은 `predict()` 로만 |
 | `app_input.py` | ○ | **앱의 답을 해석하는 일만.** 보기 → 원자료 코드 · 나이 상한 · 입력 검사. 코드 → 모델 값 변환은 `features.py` 함수를 그대로 부른다 |
-| `store.py` | ○ | 답과 결과를 남긴다. **어디에 남기는지는 이 파일만 안다** (Upstash → 파일 → 실패 사실과 세션 ID 만 출력). 화면에 숨긴 확률도 남긴다 |
+| `store.py` | ○ | 답과 결과를 남긴다. **어디에 남기는지는 이 파일만 안다** (Upstash → 파일 → 실패 사실과 세션 ID 만 출력). 화면에 숨긴 확률도 남긴다. `test-` 로 시작하는 sid 는 `test_answers` 같은 테스트 목록에 따로 남긴다 |
 | `data.py` | ✕ | 원자료 적재와 대상자·타겟 정의. **2022–2023년만 읽는다** (`DEV_YEARS` 검사) |
 | `data_dev24.py` | ✕ | 위에 **2024년 학습 절반**을 더해 읽는다. `data.py` 는 그대로 둔다 — 지금 배포된 모델이 어느 자료로 학습됐는지가 흐려지지 않게 |
 | `photo_input.py` | ○ | 결과지 수치의 범위 검사, 적용 조건, 예측 |

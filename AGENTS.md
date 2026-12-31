@@ -45,6 +45,14 @@
 
 파이썬 파일·함수·클래스 이름과 앱 코드(`api/`·`prep/`)의 변수·인자는 영어로 짓는다. 자바스크립트(`public/`·`checks/flow.js`)도 같다. 파이썬 검산(`checks/`)과 한 번 쓰는 스크립트의 변수는 한글이어도 된다. 화면과 서버가 주고받거나 저장하는 항목 이름과 기록용 값(`start`, `blocked` 등)도 영어다(2026-12-31). 옛 경로 `/api/predict`·`/api/healthz` 의 응답 이름은 계약이라 바꾸지 않는다. 주석·화면 문구와 설문 답의 값(`있다`, `월1회` 등)은 한글로 둔다 — 모델 입력 변환이 그 값을 쓴다.
 
+## 앱을 테스트할 때 (2026-12-31 정함)
+
+공개 앱에서 하는 테스트는 실제 사용자 기록과 섞이지 않게 표시한다.
+
+- 화면은 `/?test=1` 로 연다. 브라우저가 기억하며, 위에 "테스트 중" 이 보여야 한다. 끝나면 `/?test=0` 으로 끈다.
+- API 로 직접 보낼 때는 `sid` 를 `test-` 로 시작한다.
+- 기록은 `test_answers`·`test_events`·`test_suggestions` 에 남고 `python3 view_records.py --test` 로 본다. 결과지 사진과 수치는 테스트여도 저장하지 않는다.
+
 ## 코드를 바꾼 뒤 돌릴 검산
 
 ```
@@ -59,13 +67,13 @@ python3 checks/check_uric_model.py     # 11/11 (고요산혈증 모델 · -O 로
 python3 checks/check_api.py            # 79/79
 python3 checks/check_screen.py         # 85/85 (화면이 파이썬과 어긋나지 않나)
 python3 checks/check_event.py          # 89/89
-node    checks/flow.js                 # 85/85 (화면을 실제로 돌려 본다)
+node    checks/flow.js                 # 88/88 (화면을 실제로 돌려 본다)
 python3 checks/check_cards.py          # 98/98 (카드 셋 · /api/cards)
 python3 checks/check_deploy.py         # 29/29 (배포 번들만으로 · 빌드 때 · httpx 가 없으면 HTTP 검사를 건너뛰어 수가 준다)
 python3 checks/check_photo.py          # 151/151 (결과지 사진 · 모의 Gemini · -O 로도 같아야 한다)
 python3 checks/check_bundle.py         # 8/8   (배포에 올라갈 파일 목록)
 python3 prep/app_input.py              # 87/87
-python3 prep/store.py                  # 17/17 (저장)
+python3 prep/store.py                  # 19/19 (저장)
 ```
 
 - 숫자나 사실을 보고하기 전에 그 명령을 직접 돌린다. 반올림된 표시값을 기대값으로 쓰지 않는다.
