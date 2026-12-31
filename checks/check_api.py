@@ -61,10 +61,10 @@ with TestClient(api.app, raise_server_exceptions=False) as c:
     j = h.json()
     chk("ready=True", j.get("ready") is True)
     chk("모델 버전과 코드 해시를 돌려준다",
-        bool(j.get("모델")) and bool(j.get("학습 코드 해시")),
-        f"({j.get('모델')} · 해시 {len(j.get('학습 코드 해시') or {})}개)")
-    chk("준비까지 걸린 시간을 따로 남긴다", isinstance(j.get("준비까지"), (int, float)),
-        f"({j.get('준비까지')}ms)")
+        bool(j.get("model")) and bool(j.get("training_code_hash")),
+        f"({j.get('model')} · 해시 {len(j.get('training_code_hash') or {})}개)")
+    chk("준비까지 걸린 시간을 따로 남긴다", isinstance(j.get("load_ms"), (int, float)),
+        f"({j.get('load_ms')}ms)")
 
     print("\n[정상 예측]")
     r = c.post("/api/predict", json=정상)
@@ -213,10 +213,10 @@ print("\n[저장소를 채우지 못하게]")
 남긴것.clear()
 
 for 길 in ("/api/predict", "/api/event"):
-    큰것 = {"sid": "s1", "무엇": "시작", "쓰레기": "x" * 5000}
+    큰것 = {"sid": "s1", "event": "start", "쓰레기": "x" * 5000}
     r = c.post(길, json=큰것)
     chk(f"{길} 가 큰 본문을 막는다", r.status_code == 413, f"({r.status_code})")
-    몸 = ('{"sid":"s1","무엇":"시작","x":"' + "y" * 5000 + '"}').encode()
+    몸 = ('{"sid":"s1","event":"start","x":"' + "y" * 5000 + '"}').encode()
     r = c.post(길, content=iter([몸]),                             # content-length 없이
                headers={"Content-Type": "application/json"})
     chk(f"{길} 가 길이 머리 없이도 막는다", r.status_code == 413, f"({r.status_code})")
@@ -226,17 +226,17 @@ chk("막은 것은 남기지 않았다", not 남긴것, f"({len(남긴것)}줄)"
 섞인것 = {**정상, "sid": "s2", "몰래": "aaa", "x-forwarded-for": "1.2.3.4", "주민번호": "900101"}
 r = c.post("/api/predict", json=섞인것)
 chk("설문 칸이 섞여 있어도 예측은 된다", r.status_code == 200, f"({r.status_code})")
-남은답 = 남긴것[-1][1]["답"] if 남긴것 else {}
+남은답 = 남긴것[-1][1]["answers"] if 남긴것 else {}
 샌키 = [k for k in ("몰래", "x-forwarded-for", "주민번호") if k in 남은답]
 chk("설문에 없는 키는 저장하지 않는다", not 샌키, f"(샜다: {샌키})" if 샌키 else "")
-chk("버린 칸은 수만 남긴다", 남은답.get("버린칸수") == 3, f"({남은답.get('버린칸수')})")
+chk("버린 칸은 수만 남긴다", 남은답.get("dropped_count") == 3, f"({남은답.get('dropped_count')})")
 샌값 = [v for v in ("aaa", "1.2.3.4", "900101") if v in str(남긴것[-1][1])]
 chk("버린 칸의 값이 어디에도 없다", not 샌값, f"(샜다: {샌값})" if 샌값 else "")
 
 남긴것.clear()
 r = c.post("/api/predict", json={**정상, "sid": "s3"})
-chk("설문 칸만 보내면 버린칸수가 없다",
-    "버린칸수" not in 남긴것[-1][1]["답"], f"({남긴것[-1][1]['답'].get('버린칸수')})")
+chk("설문 칸만 보내면 dropped_count가 없다",
+    "dropped_count" not in 남긴것[-1][1]["answers"], f"({남긴것[-1][1]['answers'].get('dropped_count')})")
 
 print("\n[검산이 실제 기록을 더럽히지 않는다]")
 chk("Upstash·data/log 에 한 줄도 가지 않았다", not 샌저장, f"({샌저장})" if 샌저장 else "")

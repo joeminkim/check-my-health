@@ -298,7 +298,7 @@ const Q = [
 function gate(A){
   if (A.age !== undefined && A.age < MIN_AGE) return {
     head:"이 결과는 성인을 대상으로 만든 예측이에요.",
-    why:"나이", fix:["age"],
+    why:"age_range", fix:["age"],
     body:["만 19세 이상 자료로 만든 모델이라, 만 19세 미만에는 예측 결과를 보여드릴 수 없어요."]};
 
   /* 당뇨 진단(있다·모름)과 고지혈증 진단·약은 **여기서 막지 않는다.**
@@ -310,7 +310,7 @@ function gate(A){
   if (A.sex === "여" && A.pregnant !== undefined && A.pregnant !== "아니오") return {
     head:A.pregnant === "모른다" ? "임신 여부가 확실하지 않으면 결과를 보여드릴 수 없어요."
                                : "임신 중에는 혈당을 판정하는 기준이 달라요.",
-    why:A.pregnant === "모른다" ? "임신모름" : "임신중",
+    why:A.pregnant === "모른다" ? "pregnancy_unknown" : "currently_pregnant",
     fix:["pregnant"],
     body:["임신성 당뇨는 다른 기준으로 보기 때문에, 이 숫자를 보여드리면 다른 자로 잰 값이 돼요. 모델을 만들 때도 임신 중인 분은 제외했어요.",
           "임신 중 혈당은 보통 <strong>24~28주에 산부인과에서</strong> 따로 검사해요. 대한당뇨병학회 자료에서 2023년 국내 출산 100건 가운데 12건쯤에서 임신성 당뇨가 확인됐어요 — 드문 일이 아니고, 그래서 따로 검사해요."]};
@@ -318,7 +318,7 @@ function gate(A){
   if (A.height_cm && A.weight_kg){
     const bmi = A.weight_kg / Math.pow(A.height_cm/100, 2);
     if (bmi < BMI_LO || bmi > BMI_HI) return {
-      why:"체질량",
+      why:"bmi_range",
       head:"이 키와 몸무게로는 결과를 보여드릴 수 없어요.",
       fix:["height_cm","weight_kg"],      // 어느 쪽이 오타인지 앱은 알 수 없다
       body:["계산된 체질량지수는 <strong>"+bmi.toFixed(2)+"</strong>이고, 이 앱이 결과를 내는 범위는 "+BMI_LO.toFixed(1)+"~"+BMI_HI.toFixed(1)+"이에요.",
@@ -364,8 +364,8 @@ function recordDwell(){
 }
 
 function ev(what, where, leaving, extra){
-  const body = JSON.stringify({sid:SID, 무엇:what, ...(where ? {어디:where} : {}),
-                             깊이:answered().length, 고침:editCount, ...extra});
+  const body = JSON.stringify({sid:SID, event:what, ...(where ? {place:where} : {}),
+                             depth:answered().length, edit_count:editCount, ...extra});
   /* 창을 닫는 중에는 fetch 가 취소된다 — 그래서 이탈 기록이 통째로 날아간다.
      sendBeacon 은 문서가 사라진 뒤에도 브라우저가 대신 보낸다. */
   if (leaving && navigator.sendBeacon)
@@ -379,7 +379,7 @@ function ev(what, where, leaving, extra){
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState !== "hidden" || leaveSent || resultSeen || !startSent) return;
   leaveSent = true;
-  ev("떠남", stopped ? "막힘" : (nextQ() ? nextQ().id : "확인"), true);
+  ev("leave", stopped ? "blocked" : (nextQ() ? nextQ().id : "review"), true);
 });
 
 const logEl = document.getElementById("log");
@@ -461,7 +461,7 @@ function draw(){
 const tellUsLink = prefix => `${prefix} <button type="button" class="inv" data-suggest>알려주세요</button>`;
 
 function currentPlace(){
-  return resultCards !== null ? "결과" : stopped ? "막힘" : nextQ() ? nextQ().id : "확인";
+  return resultCards !== null ? "result" : stopped ? "blocked" : nextQ() ? nextQ().id : "review";
 }
 
 function suggestArea(){
@@ -488,7 +488,7 @@ async function sendSuggest(){
   b.disabled = true; b.textContent = "보내고 있어요…";
   try {
     const r = await fetch("/api/suggest", {method:"POST", headers:{"Content-Type":"application/json"},
-      body: JSON.stringify({sid:SID, 글:t.value, 어디:suggesting.where})});
+      body: JSON.stringify({sid:SID, text:t.value, place:suggesting.where})});
     if (r.ok) { suggesting = null; suggestThanks = true; draw(); return; }
     const d = await r.json().catch(() => ({}));
     err.textContent = r.status === 413 && d.error ? d.error
@@ -542,8 +542,8 @@ function put(id, value){
   for (const q of Q)                    // 앞 답이 바뀌어 안 묻게 된 칸은 버린다
     if (A[q.id] !== undefined && !applies(q)) { delete A[q.id]; }
   stopped = gate(A);
-  if (!startSent) { startSent = true; ev("시작"); }
-  if (stopped) ev("막힘", stopped.why);   // 플래그가 아니라 **줄**. 또 막히면 또 남는다
+  if (!startSent) { startSent = true; ev("start"); }
+  if (stopped) ev("blocked", stopped.why);   // 플래그가 아니라 **줄**. 또 막히면 또 남는다
   // 답한 직후에 다음 질문이 **곧바로** 뜨면 폼처럼 읽힌다. 짧게 뜸을 둔다.
   questionTimer = setTimeout(() => { questionTimer = undefined; draw(); }, 420);
   draw();
@@ -590,7 +590,7 @@ function bind(){
     const id = b.dataset.ask;
     if (!QA.some(q => q[0] === id) || askedQuestions.includes(id)) return;   // 목록 밖은 받지 않는다
     askedQuestions.push(id);
-    ev("물음", id);
+    ev("question", id);
     b.hidden = true;
     document.getElementById("qa-" + id).hidden = false;
     if (askedQuestions.length === QA.length) document.getElementById("qa-opts").hidden = true;
@@ -598,7 +598,7 @@ function bind(){
   });
   askEl.querySelectorAll("[data-intent]").forEach(b => b.onclick = () => {
     intentAnswer = b.dataset.intent;
-    ev("의향", intentAnswer);
+    ev("intent", intentAnswer);
     document.getElementById("intent").innerHTML = intentArea();
     window.scrollTo({top:document.body.scrollHeight, behavior:"smooth"});
   });
@@ -665,7 +665,7 @@ function result(cards){
   draw();
   const seconds = {};
   for (const [k, v] of Object.entries(dwellTimes)) seconds[k] = Math.round(v * 10) / 10;
-  ev("마침", null, false, {머문시간: seconds, 고친칸: editedFields.slice(0, 20)});
+  ev("finish", null, false, {dwell_seconds: seconds, edited_fields: editedFields.slice(0, 20)});
 }
 
 const GUIDELINE_URL = "https://www.diabetes.or.kr/bbs/?code=guide";
@@ -796,7 +796,7 @@ function cardBox(c){
 
 /* ── 결과를 보고 눌러서 묻는 것 ──────────────────────────────────
    접었다 펴는 방식이 아니라 **눌러서 묻고 답을 받는다** — 채팅이니까
-   그게 자연스럽다. 왼쪽 값(공복혈당·당화혈색소·검사)은 서버로 가므로
+   그게 자연스럽다. 왼쪽 값(fasting_glucose·hba1c·need_test)은 서버로 가므로
    api/index.py 의 `RESULT_QUESTIONS` 목록과 같아야 한다. 어긋나면 400 이 떨어지고
    checks/check_event.py 가 막는다.
 
@@ -806,13 +806,13 @@ function cardBox(c){
    당화혈색소는 검진 **기본 항목이 아니다** — 그래서 "공복혈당은 국가건강검진에
    들어 있고, 가까운 의원에서도 …" 로 둘을 갈라 적었다. */
 const QA = [
-  ["공복혈당", "110 mg/dL 이 뭐예요?", [
+  ["fasting_glucose", "110 mg/dL 이 뭐예요?", [
     "공복혈당이에요. 8시간 이상 아무것도 먹지 않은 상태에서 잰 혈당이고요.",
     "정상은 100 미만, 당뇨병 진단 기준은 126 이상이에요. 그 사이가 당뇨병 전단계고, <strong>110은 그 중간쯤이에요.</strong>"]],
-  ["당화혈색소", "6.1% 는요?", [
+  ["hba1c", "6.1% 는요?", [
     "당화혈색소예요. 최근 2~3개월 혈당의 평균을 보여줘서, 그날 뭘 먹었는지에 덜 흔들려요.",
     "정상은 5.7% 미만, 당뇨병 진단 기준은 6.5% 이상이에요. 6.1%도 그 사이예요."]],
-  ["검사", "그래서 검사를 받아야 하나요?", [
+  ["need_test", "그래서 검사를 받아야 하나요?", [
     "이 숫자만으로는 정할 수 없어요. 전단계인지 당뇨병인지는 검사를 받아야 갈려요.",
     "공복혈당은 국가건강검진에 들어 있고, 가까운 의원에서도 공복혈당·당화혈색소를 볼 수 있어요.",
     `검사 대상인지는 진료 지침을 따라요 — <a href="${GUIDELINE_URL}" target="_blank" rel="noopener">2025 대한당뇨병학회 진료지침</a>.`]],
@@ -833,8 +833,8 @@ function qaArea(){
 }
 
 /* 서버에 보내는 값은 셋으로 정해져 있다 — 화면 문구와 따로 둔다. */
-const INTENT = [["네, 받아볼 생각이에요","받아볼생각"],["아니요","아니오"],
-                ["이미 받을 예정이었어요","이미예정"]];
+const INTENT = [["네, 받아볼 생각이에요","will_test"],["아니요","no"],
+                ["이미 받을 예정이었어요","already_planned"]];
 
 function intentArea(){
   if (intentAnswer) return `<div class="turn mine"><span class="me">${INTENT.find(o => o[1] === intentAnswer)[0]}</span></div>`
@@ -888,7 +888,7 @@ function resultArea(){
 document.getElementById("sug").onclick = openSuggest;
 
 draw();
-ev("열림", null, false, {유입: {q: (globalThis.location?.search || "").slice(0, 200),
+ev("open", null, false, {referral: {q: (globalThis.location?.search || "").slice(0, 200),
                                ref: (document.referrer || "").slice(0, 200)}});
 </script>
 </body>

@@ -65,8 +65,8 @@ def save_record(kind: str, content: dict) -> str:
 
     실패해도 예외를 내지 않는다. 저장이 안 되는 것보다 예측이 멈추는 것이 나쁘다.
     """
-    line = json.dumps({"때": time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime()),
-                     "종류": kind, **content}, ensure_ascii=False, separators=(",", ":"))
+    line = json.dumps({"time": time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime()),
+                     "kind": kind, **content}, ensure_ascii=False, separators=(",", ":"))
     if _push_upstash(kind, line):
         return "upstash"
     if _append_file(kind, line):
@@ -104,13 +104,13 @@ def read_records(kind: str, limit: int = 50) -> list[dict]:
 
 
 def flatten_record(d: dict) -> dict:
-    """한 겹 펼친다 — `답`·`입력` 안의 칸을 `답.age` 처럼 올린다. 표로 뽑으려고.
+    """한 겹 펼친다 — `answers`·`model_input` 안의 칸을 `answers.age` 처럼 올린다. 표로 뽑으려고.
 
-    `카드` 는 **목록**이라 카드 이름으로 한 겹 더 간다 (`카드.lipid.확률`). 그래야
+    `cards` 는 **목록**이라 카드 이름으로 한 겹 더 간다 (`cards.lipid.computed_probability`). 그래야
     한 요청이 표에서 한 줄로 남는다. schema 2 기록은 이름을 `card_id` 로도 `id` 로도
     쓴다 — 확률이 난 줄은 앞엣것, 전부 막힌 줄은 뒤엣것이다.
 
-    카드 안의 `입력` 11칸은 더 펼치지 않고 글자로 둔다. 세 카드의 입력은 쓰는 칸만
+    카드 안의 `model_input` 11칸은 더 펼치지 않고 글자로 둔다. 세 카드의 입력은 쓰는 칸만
     다르고 값은 같아서, 카드마다 펼치면 같은 값이 열 수십 개로 늘어난다.
     """
     flat = {}
@@ -142,9 +142,9 @@ def export_records(kind: str, fmt: str = "jsonl") -> str:
         import csv
         import io
         flat_records = [flatten_record(d) for d in records]
-        # 읽는 사람 순서로 둔다. 가나다순으로 두면 "값,때,종류…" 가 되어
+        # 읽는 사람 순서로 둔다. 이름순으로 두면 "answers,connection…" 이 되어
         # 첫 칸이 무엇인지 매번 확인해야 한다.
-        first_columns = ["때", "종류", "sid", "결과", "확률", "이유", "모델", "모델날짜"]
+        first_columns = ["time", "kind", "sid", "result", "probability", "reason", "model", "model_created"]
         present = {k for d in flat_records for k in d}
         columns = [k for k in first_columns if k in present] + sorted(
             present - set(first_columns), key=lambda k: (k.count("."), k))
@@ -157,8 +157,9 @@ def export_records(kind: str, fmt: str = "jsonl") -> str:
 
 
 if __name__ == "__main__":
-    # 뽑기:  python3 prep/store.py dump 답          원본 JSONL
-    #        python3 prep/store.py dump 답 csv      표로
+    # 2026-12-31 전의 기록은 한글 이름(답·일·건의)의 목록에 따로 있다. `dump 답` 으로 뽑는다.
+    # 뽑기:  python3 prep/store.py dump answers     원본 JSONL
+    #        python3 prep/store.py dump answers csv 표로
     if len(sys.argv) > 2 and sys.argv[1] == "dump":
         print(export_records(sys.argv[2], sys.argv[3] if len(sys.argv) > 3 else "jsonl"))
         sys.exit(0)
@@ -187,7 +188,7 @@ if __name__ == "__main__":
     chk("두 줄이 들어갔다", len(reread) == 2, f"{len(reread)}줄")
     chk("최근 것이 먼저 나온다", reread and reread[0].get("값") == 2)
     chk("한글이 깨지지 않는다", any(d.get("글") == "한글도 그대로" for d in reread))
-    chk("때가 붙는다", reread and "때" in reread[0])
+    chk("time 이 붙는다", reread and "time" in reread[0])
 
     # 저장이 안 되는 상황에서도 예외를 내지 않아야 한다
     original_append, globals()["_append_file"] = _append_file, lambda *a: False
@@ -199,8 +200,8 @@ if __name__ == "__main__":
     import io, contextlib
     captured = io.StringIO()
     with contextlib.redirect_stdout(captured):
-        save_record(kind, {"sid": "s9", "답": {"age": 52, "weight_kg": 74.5},
-                  "접속": {"ip": "203.0.113.9", "city": "Seoul", "latitude": "37.56"}})
+        save_record(kind, {"sid": "s9", "answers": {"age": 52, "weight_kg": 74.5},
+                  "connection": {"ip": "203.0.113.9", "city": "Seoul", "latitude": "37.56"}})
     printed = captured.getvalue()
     leaked = [v for v in ("52", "74.5", "203.0.113.9", "Seoul", "37.56", "age") if v in printed]
     chk("마지막 수단이 답·IP·위치를 안 찍는다", not leaked, f"(샜다: {leaked})" if leaked else "")
@@ -208,26 +209,26 @@ if __name__ == "__main__":
 
     globals()["_append_file"], globals()["_push_upstash"] = original_append, original_push
 
-    save_record(kind, {"값": 4, "답": {"age": 52, "sex": "남"}, "입력": {"bmi": 26.37}})
+    save_record(kind, {"값": 4, "answers": {"age": 52, "sex": "남"}, "model_input": {"bmi": 26.37}})
     j, c = export_records(kind, "jsonl"), export_records(kind, "csv")
     chk("jsonl 로 전부 뽑힌다", len(j.splitlines()) == 3, f"{len(j.splitlines())}줄")
-    chk("csv 에 머리줄이 붙는다", c.splitlines()[0].startswith("때,"))
-    chk("csv 가 속칸을 펼친다", "답.age" in c and "입력.bmi" in c)
+    chk("csv 에 머리줄이 붙는다", c.splitlines()[0].startswith("time,"))
+    chk("csv 가 속칸을 펼친다", "answers.age" in c and "model_input.bmi" in c)
     chk("csv 줄 수가 맞다", len(c.splitlines()) == 4, f"{len(c.splitlines())}줄")
 
-    # schema 2 — `카드` 는 목록이다. 안 펼치면 표에 파이썬 목록이 통째로 들어가
+    # schema 2 — `cards` 는 목록이다. 안 펼치면 표에 파이썬 목록이 통째로 들어가
     # 아무것도 못 센다. **숨긴 카드의 잰 값이 표까지 가는지**가 핵심이다 —
     # 응답에서는 비웠어도 기록에는 남겼으니, 뽑을 때도 남아야 한다.
-    save_record(kind, {"값": 5, "결과": "확률", "카드": [
+    save_record(kind, {"값": 5, "result": "scored", "cards": [
         {"card_id": "lipid", "status": "ok", "probability": 0.385454,
-         "확률": 0.385454, "입력": {"age": 75.0, "bmi": 24.8}},
+         "computed_probability": 0.385454, "model_input": {"age": 75.0, "bmi": 24.8}},
         {"card_id": "uric", "status": "ok", "probability": None,
-         "hidden_reason_code": "uric_low_70f", "확률": 0.020357}]})
+         "hidden_reason_code": "uric_low_70f", "computed_probability": 0.020357}]})
     c2 = export_records(kind, "csv")
     chk("csv 가 카드 목록을 카드별로 가른다",
-        "카드.lipid.확률" in c2 and "카드.uric.확률" in c2)
+        "cards.lipid.computed_probability" in c2 and "cards.uric.computed_probability" in c2)
     chk("숨긴 카드의 잰 값이 표에 남는다", "0.020357" in c2)
-    chk("카드 안의 입력은 글자로 둔다", "카드.lipid.입력" in c2 and "카드.lipid.입력.age" not in c2)
+    chk("카드 안의 입력은 글자로 둔다", "cards.lipid.model_input" in c2 and "cards.lipid.model_input.age" not in c2)
     chk("한 요청이 표에서 한 줄이다", len(c2.splitlines()) == 5, f"{len(c2.splitlines())}줄")
 
     try:

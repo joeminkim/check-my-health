@@ -37,7 +37,7 @@
 
 ## 이름 짓기 (2026-12-30 정함)
 
-파이썬 파일·함수·클래스 이름과 앱 코드(`api/`·`prep/`)의 변수·인자는 영어로 짓는다. 자바스크립트(`public/`·`checks/flow.js`)도 같다. 파이썬 검산(`checks/`)과 한 번 쓰는 스크립트의 변수는 한글이어도 된다. 주석·화면 문구와 저장·응답에 쓰는 한글 키와 값은 그대로 둔다 — 바꾸면 이미 쌓인 기록과 어긋난다.
+파이썬 파일·함수·클래스 이름과 앱 코드(`api/`·`prep/`)의 변수·인자는 영어로 짓는다. 자바스크립트(`public/`·`checks/flow.js`)도 같다. 파이썬 검산(`checks/`)과 한 번 쓰는 스크립트의 변수는 한글이어도 된다. 화면과 서버가 주고받거나 저장하는 항목 이름과 기록용 값(`start`, `blocked` 등)도 영어다(2026-12-31). 주석·화면 문구와 설문 답의 값(`있다`, `월1회` 등)은 한글로 둔다 — 모델 입력 변환이 그 값을 쓴다.
 
 ## 코드를 바꾼 뒤 돌릴 검산
 
@@ -52,7 +52,7 @@ python3 checks/check_dev24.py          # 7/7   (2024년 학습 절반 · -O 로�
 python3 checks/check_uric_model.py     # 11/11 (고요산혈증 모델 · -O 로도 같아야 한다)
 python3 checks/check_api.py            # 77/77
 python3 checks/check_screen.py         # 85/85 (화면이 파이썬과 어긋나지 않나)
-python3 checks/check_event.py          # 83/83
+python3 checks/check_event.py          # 88/88
 node    checks/flow.js                 # 83/83 (화면을 실제로 돌려 본다)
 python3 checks/check_cards.py          # 98/98 (카드 셋 · /api/cards)
 python3 checks/check_deploy.py         # 29/29 (배포 번들만으로 · 빌드 때 · httpx 가 없으면 HTTP 검사를 건너뛰어 수가 준다)

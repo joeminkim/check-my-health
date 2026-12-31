@@ -152,11 +152,11 @@ with TestClient(api.app) as cl:
         chk("  글자가 아니라 코드다",
             not re.search(r"[가-힣]", u["hidden_reason_code"] or ""))
         # 보여주지 않는 것과 재지 않는 것은 다르다 — 기록에는 남아야 한다.
-        적힌카드 = next(v for k, v in 남긴것 if k == "답")["카드"]
-        chk("  기록에는 확률이 남는다", 적힌카드[2]["확률"] is not None)
+        적힌카드 = next(v for k, v in 남긴것 if k == "answers")["cards"]
+        chk("  기록에는 확률이 남는다", 적힌카드[2]["computed_probability"] is not None)
         chk("  기록에 card_id 가 있다", 적힌카드[2]["card_id"] == "uric")
         chk("  기록의 입력에 null 이 없다 (prepare 뒤의 값)",
-            all(v is not None for v in 적힌카드[2]["입력"].values()))
+            all(v is not None for v in 적힌카드[2]["model_input"].values()))
     for age in (70, 80):
         r, d = post_cards(cl, {**남자, "age": age})
         chk(f"남성 {age}세는 확률이 나온다", d["cards"][2]["probability"] is not None)
@@ -204,15 +204,15 @@ with TestClient(api.app) as cl:
     print("\n[이벤트의 card_id]")
     for 카드, 코드 in [("dm", 204), ("lipid", 204), ("uric", 204),
                      ("vitd", 400), ("", 204), (123, 400)]:
-        몸 = {"sid": "chk", "무엇": "시작"}
+        몸 = {"sid": "chk", "event": "start"}
         if 카드 != "":
-            몸["카드"] = 카드
+            몸["card_id"] = 카드
         chk(f"카드={카드!r} → {코드}",
             cl.post("/api/event", json=몸).status_code == 코드)
     남긴것.clear()
-    cl.post("/api/event", json={"sid": "chk", "무엇": "시작", "카드": "lipid"})
+    cl.post("/api/event", json={"sid": "chk", "event": "start", "card_id": "lipid"})
     chk("기록에 card_id 가 남는다",
-        next(v for k, v in 남긴것 if k == "일").get("card_id") == "lipid")
+        next(v for k, v in 남긴것 if k == "events").get("card_id") == "lipid")
 
 print("\n[검산이 실제 기록을 더럽히지 않는다]")
 chk("저장 함수가 한 번도 안 불렸다", not 샌저장, f"({샌저장})" if 샌저장 else "")

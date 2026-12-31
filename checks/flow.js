@@ -78,41 +78,41 @@ console.log("[열림 · 시작]");
    "열림을 빼고 센다" 로 고치면 시작이나 마침이 일찍 나가도 통과한다. */
 const firstEvents = events();
 chk("답하기 전에 나간 것은 열림 하나뿐이다",
-    firstEvents.length === 1 && firstEvents[0].무엇 === "열림",
-    `(${firstEvents.length}줄: ${firstEvents.map(x => x.무엇).join(",")})`);
-chk("열림에 자리가 없다", firstEvents[0]?.어디 === undefined, `(${firstEvents[0]?.어디})`);
-chk("열림이 유입을 싣는다", typeof firstEvents[0]?.유입 === "object", `(${JSON.stringify(firstEvents[0]?.유입)})`);
-for (const k of Object.keys(firstEvents[0]?.유입 || {}))
+    firstEvents.length === 1 && firstEvents[0].event === "open",
+    `(${firstEvents.length}줄: ${firstEvents.map(x => x.event).join(",")})`);
+chk("열림에 자리가 없다", firstEvents[0]?.place === undefined, `(${firstEvents[0]?.place})`);
+chk("열림이 유입을 싣는다", typeof firstEvents[0]?.referral === "object", `(${JSON.stringify(firstEvents[0]?.referral)})`);
+for (const k of Object.keys(firstEvents[0]?.referral || {}))
   chk(`유입의 열쇠 '${k}' 가 q·ref 중 하나다`, k === "q" || k === "ref");
 
 put("age", 52); flushTimers();
-chk("첫 답에서 시작이 나간다", lastEvent()?.무엇 === "시작", `(${lastEvent()?.무엇})`);
-chk("시작에는 자리가 없다", lastEvent()?.어디 === undefined);
+chk("첫 답에서 시작이 나간다", lastEvent()?.event === "start", `(${lastEvent()?.event})`);
+chk("시작에는 자리가 없다", lastEvent()?.place === undefined);
 chk("sid 가 붙어 있다", lastEvent()?.sid === "testsid0000".slice(0, 12) || /^\w+$/.test(lastEvent()?.sid));
 const countAfterStart = events().length;
 put("dm_dx", "없다"); put("sex", "남"); flushTimers();
 chk("두 번째·세 번째 답에서는 시작이 또 안 나간다", events().length === countAfterStart,
-    `(${events().length - countAfterStart}줄 늘었다: ${events().slice(countAfterStart).map(x => x.무엇 + "/" + x.어디).join(",")})`);
+    `(${events().length - countAfterStart}줄 늘었다: ${events().slice(countAfterStart).map(x => x.event + "/" + x.place).join(",")})`);
 
 // ── ② 관문에 걸리면 막힘이 나간다 ───────────────────────────────────────
 console.log("\n[막힘]");
 put("height_cm", 170); put("weight_kg", 20); flushTimers();       // 체질량 6.9
-chk("체질량 관문에서 막힘이 나간다", lastEvent()?.무엇 === "막힘", `(${lastEvent()?.무엇})`);
-chk("관문 이름이 '체질량' 이다", lastEvent()?.어디 === "체질량", `(${lastEvent()?.어디})`);
-chk("깊이가 답한 칸 수다", lastEvent()?.깊이 === 5, `(${lastEvent()?.깊이})`);
+chk("체질량 관문에서 막힘이 나간다", lastEvent()?.event === "blocked", `(${lastEvent()?.event})`);
+chk("관문 이름이 'bmi_range' 다", lastEvent()?.place === "bmi_range", `(${lastEvent()?.place})`);
+chk("깊이가 답한 칸 수다", lastEvent()?.depth === 5, `(${lastEvent()?.depth})`);
 
 edit("weight_kg");
-chk("고치는 것만으로는 아무것도 안 보낸다", lastEvent()?.무엇 === "막힘");
+chk("고치는 것만으로는 아무것도 안 보낸다", lastEvent()?.event === "blocked");
 put("weight_kg", 19); flushTimers();                               // 또 막힌다
 chk("고쳐서 또 막히면 **또 한 줄** 나간다",
-    events().filter(x => x.무엇 === "막힘").length === 2,
-    `(막힘 ${events().filter(x => x.무엇 === "막힘").length}줄)`);
-chk("고친 횟수가 올라갔다", lastEvent()?.고침 === 1, `(${lastEvent()?.고침})`);
+    events().filter(x => x.event === "blocked").length === 2,
+    `(막힘 ${events().filter(x => x.event === "blocked").length}줄)`);
+chk("고친 횟수가 올라갔다", lastEvent()?.edit_count === 1, `(${lastEvent()?.edit_count})`);
 
-const blockedBefore = events().filter(x => x.무엇 === "막힘").length;
+const blockedBefore = events().filter(x => x.event === "blocked").length;
 edit("weight_kg"); put("weight_kg", 74); flushTimers();
 chk("통과하면 막힘이 안 나간다",
-    events().filter(x => x.무엇 === "막힘").length === blockedBefore, `(${blockedBefore}줄 그대로)`);
+    events().filter(x => x.event === "blocked").length === blockedBefore, `(${blockedBefore}줄 그대로)`);
 
 // ── ③ 떠날 때 ───────────────────────────────────────────────────────────
 console.log("\n[떠남]");
@@ -120,8 +120,8 @@ document.visibilityState = "hidden";
 visibilityHandlers.forEach(f => f());
 chk("떠남이 beacon 으로 나간다", sent.slice(-1)[0]?.method === "beacon",
     `(${sent.slice(-1)[0]?.method})`);
-chk("그때 보고 있던 칸을 가리킨다", lastEvent()?.어디 === nextQ().id,
-    `(${lastEvent()?.어디} / 지금 ${nextQ().id})`);
+chk("그때 보고 있던 칸을 가리킨다", lastEvent()?.place === nextQ().id,
+    `(${lastEvent()?.place} / 지금 ${nextQ().id})`);
 const countAfterLeave = events().length;
 visibilityHandlers.forEach(f => f());
 chk("탭을 여러 번 옮겨도 한 줄이다", events().length === countAfterLeave,
@@ -146,9 +146,9 @@ const threeCards = [
    reason:null, notice:null, model:"uric_risk_v1"},
 ];
 globalThis.exported.result(threeCards); flushTimers();
-const finishEvents = events().filter(x => x.무엇 === "마침");
+const finishEvents = events().filter(x => x.event === "finish");
 chk("결과를 보면 마침이 한 번 나간다", finishEvents.length === 1, `(${finishEvents.length}줄)`);
-const t = finishEvents[0]?.머문시간 || {};
+const t = finishEvents[0]?.dwell_seconds || {};
 chk("마침이 머문시간을 싣는다", Object.keys(t).length > 0, `(${Object.keys(t).length}칸)`);
 const questionIds = Q.map(q => q.id);
 const unknownIds = Object.keys(t).filter(k => !questionIds.includes(k));
@@ -156,24 +156,24 @@ chk("머문시간의 열쇠가 전부 질문 id 다", !unknownIds.length,
     unknownIds.length ? `(${unknownIds})` : `(${Object.keys(t).length}칸)`);
 const badValues = Object.entries(t).filter(([, v]) => typeof v !== "number" || v < 0 || v > 3600);
 chk("머문시간의 값이 전부 0~3600 의 수다", !badValues.length, `(${JSON.stringify(badValues)})`);
-chk("마침이 고친칸을 싣는다", Array.isArray(finishEvents[0]?.고친칸), `(${JSON.stringify(finishEvents[0]?.고친칸)})`);
-chk("고친칸이 20개를 넘지 않는다", (finishEvents[0]?.고친칸 || []).length <= 20);
+chk("마침이 고친칸을 싣는다", Array.isArray(finishEvents[0]?.edited_fields), `(${JSON.stringify(finishEvents[0]?.edited_fields)})`);
+chk("고친칸이 20개를 넘지 않는다", (finishEvents[0]?.edited_fields || []).length <= 20);
 
-const intentChoices = ["받아볼생각", "아니오", "이미예정"];
+const intentChoices = ["will_test", "no", "already_planned"];
 chk("화면이 의향 보기 셋을 모두 갖고 있다",
     intentChoices.every(v => HTML.includes(`"${v}"`)), `(${intentChoices.filter(v => HTML.includes(`"${v}"`))})`);
 
 // ── ③-3 눌러서 묻기 ───────────────────────────────────────────────────
 console.log("\n[물음]");
 chk("결과를 보기 전에는 물음이 안 나간다",
-    events().filter(x => x.무엇 === "물음").length === 0);
+    events().filter(x => x.event === "question").length === 0);
 
 const firstButton = fakeButtons[0];
 chk("bind() 가 물음 버튼에 onclick 을 꽂았다", typeof firstButton.onclick === "function");
 firstButton.onclick(); flushTimers();
-const askEvents = events().filter(x => x.무엇 === "물음");
+const askEvents = events().filter(x => x.event === "question");
 chk("누르면 물음이 한 번 나간다", askEvents.length === 1, `(${askEvents.length}줄)`);
-chk("물음이 어느 것인지 싣는다", askEvents[0]?.어디 === QA[0][0], `(${askEvents[0]?.어디})`);
+chk("물음이 어느 것인지 싣는다", askEvents[0]?.place === QA[0][0], `(${askEvents[0]?.place})`);
 chk("누른 버튼은 숨는다", firstButton.hidden === true);
 chk("답을 보이게 한다", elements["qa-" + QA[0][0]]?.hidden === false,
     `(${elements["qa-" + QA[0][0]]?.hidden})`);
@@ -182,12 +182,12 @@ chk("답을 보이게 한다", elements["qa-" + QA[0][0]]?.hidden === false,
    숨은 버튼을 누를 길(개발자도구·접근성 도구)이 있어서 코드가 막아야 한다. */
 firstButton.onclick(); flushTimers();
 chk("같은 것을 두 번 눌러도 한 번만 나간다",
-    events().filter(x => x.무엇 === "물음").length === 1,
-    `(${events().filter(x => x.무엇 === "물음").length}줄)`);
+    events().filter(x => x.event === "question").length === 1,
+    `(${events().filter(x => x.event === "question").length}줄)`);
 
 fakeButtons[1].onclick(); fakeButtons[2].onclick(); flushTimers();
 chk("셋을 다 누르면 셋 다 나간다",
-    events().filter(x => x.무엇 === "물음").length === 3);
+    events().filter(x => x.event === "question").length === 3);
 chk("셋을 다 누르면 버튼 묶음이 숨는다", elements["qa-opts"]?.hidden === true,
     `(${elements["qa-opts"]?.hidden})`);
 chk("물음 목록이 누른 것 셋뿐이다", askedQuestions.length === 3 && askedQuestions.every(id => QA.some(q => q[0] === id)),
@@ -195,13 +195,13 @@ chk("물음 목록이 누른 것 셋뿐이다", askedQuestions.length === 3 && a
 
 console.log("\n[보낸 이름이 서버 목록 안에 있나]");
 const fieldIds = Q.map(q => q.id);
-const gateNames = ["나이", "진단있음", "진단모름", "임신중", "임신모름", "체질량"];
+const gateNames = ["age_range", "currently_pregnant", "pregnancy_unknown", "bmi_range"];
 const violations = events().filter(x =>
-  x.무엇 === "막힘" ? !gateNames.includes(x.어디)
-  : x.무엇 === "떠남" ? !(fieldIds.includes(x.어디) || ["막힘", "확인", "결과"].includes(x.어디))
-  : x.무엇 === "의향" ? !["받아볼생각", "아니오", "이미예정"].includes(x.어디)
-  : x.무엇 === "물음" ? !QA.some(q => q[0] === x.어디)
-  : x.어디 !== undefined);          // 시작·열림·마침은 자리가 없어야 한다
+  x.event === "blocked" ? !gateNames.includes(x.place)
+  : x.event === "leave" ? !(fieldIds.includes(x.place) || ["blocked", "review", "result"].includes(x.place))
+  : x.event === "intent" ? !["will_test", "no", "already_planned"].includes(x.place)
+  : x.event === "question" ? !QA.some(q => q[0] === x.place)
+  : x.place !== undefined);          // 시작·열림·마침은 자리가 없어야 한다
 chk("보낸 줄 전부가 서버 목록 안이다", violations.length === 0,
     violations.length ? `(${JSON.stringify(violations[0])})` : `(${events().length}줄)`);
 chk("사람이 적은 값은 한 줄에도 없다",
@@ -343,5 +343,7 @@ chk("그래도 정상 카드는 숫자가 뜬다",
     (globalThis.exported.result([{...emptyCard, id: "uric", probability: 0.265}]),
      flushTimers(), drawnHtml().includes("26.5<i>%</i>")));
 
+// check_event.py 가 이 줄들을 진짜 서버에 그대로 넣어 본다
+if (process.env.FLOW_DUMP) console.log("보낸 이벤트 " + JSON.stringify(events()));
 console.log(`\n${ok}/${ok + bad} 통과`);
 process.exit(bad ? 1 : 0);
