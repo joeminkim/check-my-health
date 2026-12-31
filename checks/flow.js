@@ -65,7 +65,10 @@ const { put, edit, A, nextQ, Q, QA, askedQuestions } = globalThis.exported;
    bind() 가 버튼을 못 찾고, 그러면 **누르는 길이 시험에 없다.** 같은 배열을
    계속 돌려주므로 bind() 가 onclick 을 여기에 꽂아 준다. */
 const fakeButtons = QA.map(([id]) => ({ dataset: { ask: id }, hidden: false, onclick: null }));
-elements["ask"].querySelectorAll = sel => sel === "[data-ask]" ? fakeButtons : [];
+const intentButtons = ["will_test", "no", "already_planned"].map(v => ({ dataset: { intent: v }, onclick: null }));
+const suggestButton = { dataset: {}, onclick: null };
+elements["ask"].querySelectorAll = sel => ({ "[data-ask]": fakeButtons, "[data-intent]": intentButtons,
+                                             "[data-suggest]": [suggestButton] })[sel] || [];
 
 const events = () => sent.filter(x => x.url === "/api/event").map(x => x.body);
 const lastEvent = () => events().slice(-1)[0];
@@ -162,6 +165,10 @@ chk("고친칸이 20개를 넘지 않는다", (finishEvents[0]?.edited_fields ||
 const intentChoices = ["will_test", "no", "already_planned"];
 chk("화면이 의향 보기 셋을 모두 갖고 있다",
     intentChoices.every(v => HTML.includes(`"${v}"`)), `(${intentChoices.filter(v => HTML.includes(`"${v}"`))})`);
+
+intentButtons.forEach(b => b.onclick()); flushTimers();
+const intentPlaces = events().filter(x => x.event === "intent").map(x => x.place);
+chk("의향을 누르면 고른 값이 나간다", intentPlaces.join() === intentChoices.join(), `(${intentPlaces})`);
 
 // ── ③-3 눌러서 묻기 ───────────────────────────────────────────────────
 console.log("\n[물음]");
@@ -342,6 +349,16 @@ chk("모르는 상태는 막힌 것으로 그린다", drawnHtml().includes('clas
 chk("그래도 정상 카드는 숫자가 뜬다",
     (globalThis.exported.result([{...emptyCard, id: "uric", probability: 0.265}]),
      flushTimers(), drawnHtml().includes("26.5<i>%</i>")));
+
+/* 의견은 **맨 끝에** 보낸다. 보내는 동안 화면이 의견 창이라 앞에 두면 카드 시험을 가린다. */
+console.log("\n[의견]");
+suggestButton.onclick();
+elements["sugt"] = { ...el(), value: "시험 의견" };
+elements["sugok"].onclick();
+const suggestion = sent.filter(x => x.url === "/api/suggest").map(x => x.body);
+chk("보내기를 누르면 의견이 /api/suggest 로 나간다",
+    JSON.stringify(suggestion) === JSON.stringify([{ sid: globalThis.exported.SID, text: "시험 의견", place: "result" }]),
+    `(${JSON.stringify(suggestion)})`);
 
 // check_event.py 가 이 줄들을 진짜 서버에 그대로 넣어 본다
 if (process.env.FLOW_DUMP) console.log("보낸 이벤트 " + JSON.stringify(events()));
