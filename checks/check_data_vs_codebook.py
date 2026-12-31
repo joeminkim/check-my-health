@@ -15,8 +15,8 @@
 - BM14_1은 2024년에 99 대신 9를 쓴다 → 연도마다 코드가 다를 수 있다는 유일한 확인된 사례
 - BS6_2도 그때 목록에 있었다 (2024년에만 나타남)
 """
-import glob, re, sys
-import numpy as np, pandas as pd
+import re
+import pandas as pd
 
 RAW = "data/raw"
 

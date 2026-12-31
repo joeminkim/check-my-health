@@ -4,16 +4,15 @@
   1. **배포에 가서는 안 되는 것이 안 올라왔나** — sklearn·scipy·그리고 원자료를
      읽는 `prep/data.py`. 용량 때문이기도 하고(D-056), 원자료 경로는 배포에
      있을 이유가 없다.
-  2. **검산을 통과한 뒤에만 준비 완료라고 하나** — `/healthz`.
+  2. **검산을 통과한 뒤에만 준비 완료라고 하나** — `/api/healthz`.
   3. **적용 대상이 아닌 사람에게 확률을 주지 않나** — 422 응답에 확률 칸이
      아예 없어야 한다. 0 이나 null 로 들어 있으면 화면이 그것을 그릴 수 있다.
-  4. **입력오류와 적용대상아님을 다른 상태 코드로 가르나** — 400 / 422.
+  4. **입력 오류와 적용 대상 아님을 다른 상태 코드로 가르나** — 400 / 422.
      같은 코드로 주면 화면이 두 경우에 같은 안내를 보여주게 된다 (D-055).
 
     python3 checks/check_api.py
 """
 import sys, warnings, pathlib
-import numpy as np, pandas as pd
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))

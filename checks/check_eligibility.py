@@ -15,7 +15,6 @@
     python3 checks/check_eligibility.py
 """
 import sys, warnings, pathlib
-import numpy as np, pandas as pd
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "prep"))

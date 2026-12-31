@@ -39,6 +39,6 @@ dependencies = [
 entrypoint = "api.index:app"
 
 [tool.vercel.scripts]
-# 의존성을 설치한 뒤, 배포 전에 돈다. **실패하면 배포가 막히는지는 문서에 없다** —
-# 미리보기에서 일부러 실패하는 검산을 넣어 확인해야 한다 (D-060 미결).
+# 의존성을 설치한 뒤, 배포 전에 돈다. **실패하면 배포가 막힌다** — 첫 배포
+# 시도에서 이 검산이 실패하자 거부됐다 (D-061).
 build = "python checks/check_deploy.py"

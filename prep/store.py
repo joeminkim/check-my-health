@@ -84,7 +84,7 @@ def save_record(kind: str, content: dict) -> str:
 def read_records(kind: str, limit: int = 50) -> list[dict]:
     """최근 것부터 꺼낸다. Upstash 가 있으면 거기서, 없으면 파일에서.
 
-    `몇개=-1` 이면 전부. 내보낼 때 쓴다.
+    `limit=-1` 이면 전부. 내보낼 때 쓴다.
     """
     url = os.environ.get("KV_REST_API_URL") or os.environ.get("UPSTASH_REDIS_REST_URL")
     tok = os.environ.get("KV_REST_API_TOKEN") or os.environ.get("UPSTASH_REDIS_REST_TOKEN")

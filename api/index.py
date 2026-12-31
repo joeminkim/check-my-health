@@ -16,6 +16,7 @@ Python 상한 500 MB 안에 들지만, **덜 가져가면 cold start 가 짧고 
 사진과 수치는 저장하지 않는다. 사진은 읽으려고 Google Gemini 로 보낸다.
 
     uvicorn api.index:app --reload         로컬 실행
+    python3 checks/check_api.py            검산
     python3 checks/check_deploy.py         배포 번들만으로 도는지 (빌드 때 돌린다)
 
 파일 이름이 `index.py` 인 이유 — Vercel 의 FastAPI 프리셋이 `api/index.py` 의
@@ -24,7 +25,6 @@ Python 상한 500 MB 안에 들지만, **덜 가져가면 cold start 가 짧고 
 `vercel.json` 의 catch-all rewrite 는 쓰지 않는다 — `/(.*)` → `/api/index` 를
 걸면 FastAPI 가 모든 요청에서 `/api/index` 를 받아 **실제 라우트가 전부 404** 가
 된다는 보고가 여럿 있다 (D-059).
-    python3 checks/check_api.py            검산
 """
 from __future__ import annotations
 
@@ -39,7 +39,6 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from urllib.error import HTTPError
 
-import numpy as np
 import pandas as pd
 from fastapi import FastAPI, Request, Response
 from fastapi.responses import JSONResponse
@@ -369,15 +368,19 @@ async def cards(request: Request):
 
 
 # ── 어디서 그만뒀나 ──────────────────────────────────────────────────────
-# `/api/predict` 는 **끝까지 답한 사람만** 남긴다. 중간에 닫은 사람과 관문에
-# 막힌 사람은 기록에 아예 없다 — 지금은 "몇 명이 왔다 갔는지" 를 셀 수 없다.
+# `/api/cards` 는 **끝까지 답한 사람만** 남긴다. 중간에 닫은 사람과 관문에
+# 막힌 사람은 거기에 없다 — 여기서 받아야 "몇 명이 왔다 갔는지" 를 센다.
 #
-# 그래서 세 가지만 받는다. 더 받으면 사람마다 한 줄씩 늘어나고, 자유 입력을
-# 받으면 그 줄에 무엇이 들어올지 우리가 정할 수 없다.
+# 받는 일은 `EVENT_PLACES` 에 적은 일곱 가지뿐이다. 자유 입력을 받으면 그 줄에
+# 무엇이 들어올지 우리가 정할 수 없다.
 #
+#   open      화면을 열었다
 #   start     첫 답을 넣었다        → 분모. 이 sid 가 "answers" 에 없으면 그만둔 것이다
 #   blocked   관문에 걸렸다         → **한 번에 한 줄.** 두 번 걸리면 두 줄이다
 #   leave     화면을 닫거나 숨겼다  → 그때 보고 있던 칸
+#   finish    결과를 봤다
+#   intent    검사를 받아볼 생각이 있는지 골랐다
+#   question  결과 화면의 물음을 눌렀다
 #
 # blocked 를 플래그가 아니라 **줄로** 남기는 이유는, 플래그로는 "고쳐서 또 막혔다"
 # 를 셀 수 없기 때문이다. 줄로 남기면 sid 로 묶어서 세면 된다.
@@ -388,7 +391,7 @@ async def event(request: Request):
     """무엇을 받을지 **목록으로** 정해두고, 목록에 없으면 받지 않는다.
 
     목록 밖을 받지 않는 것이 핵심이다. 화면에서 사람이 적은 값(키·몸무게·나이)
-    은 여기로 **한 글자도** 오지 않는다 — 그건 `/api/predict` 가 받는다.
+    은 여기로 **한 글자도** 오지 않는다 — 그건 `/api/cards` 가 받는다.
     여기 오는 것은 `ALLOWED_FIELDS`·`GATES` 목록에 있는 **이름**과, 열쇠까지 검사하는
     `dwell_seconds`·`edited_fields`, 그리고 길이만 보고 자르는 `referral` 이다.
 
@@ -482,7 +485,7 @@ async def event(request: Request):
 # 여기 하나다.
 #
 # **"사람이 쓴 글이 들어오는 유일한 길" 은 아니다.** 처음에 그렇게 적었는데
-# 틀렸다. `/api/predict` 는 설문 칸 이름으로만 거르고 **칸 안의 값은 보지
+# 틀렸다. `/api/cards` 와 `/api/predict` 는 설문 칸 이름으로만 거르고 **칸 안의 값은 보지
 # 않는다.** 그래서 서버에 직접 요청을 보내면 `{"age": "아무 글"}` 이 그대로
 # 저장된다. 앱을 쓰는 사람은 화면이 먼저 막아서 닿지 못하고(`num()` 이 숫자·
 # 정수·범위를 본다), 본문 상한이 길이를 막는다. 그래서 고치지 않기로 했다 —
@@ -590,18 +593,14 @@ async def photo_extract_image(request: Request):
 
 
 # ── 정적 화면. **반드시 API 라우트보다 뒤에 둔다** ────────────────────────
-# Vercel 의 FastAPI 빌더는 **앱을 import 해서 StaticFiles mount 를 찾아** 그
-# 디렉터리를 CDN 에 올린다 (CLI v59 에 들어 있던 vc_fastapi_static.py 의 설명).
-# `public/` 이라는 폴더 이름 규약이 아니라 **앱이 mount 했는지**를 본다.
+# **이 mount 는 로컬 uvicorn 에서만 쓰인다.** 배포에서는 Vercel 이 `public/` 이라는
+# 폴더 이름을 보고 CDN 으로 내보낸다. mount 를 지우고 빌드해도 결과가 같았다 (2026-12-12).
+# 함수 안에는 public/ 이 없어서 `is_dir()` 이 거짓이고 mount 는 등록되지 않는다.
+# 그래서 폴더 이름을 바꾸면 FastAPI 가 대신 내주는 것이 아니라 **화면이 404 다.**
+# `check_bundle.py` 가 `public/` 의 파일 이름을 지킨다.
 #
-# 그 빌더가 지금도 같게 동작하는지는 확인할 수 없다 (v69 는 빌더를 빌드 때
-# 받아온다). 그래서 **어느 쪽이어도 되는 방식**을 골랐다 —
-#   · 빌더가 mount 를 찾으면  → public/ 이 CDN 에서 나간다 (함수가 꺼져 있어도 열린다)
-#   · 찾지 못하면            → FastAPI 가 직접 내준다 (느리지만 열린다)
-#
-# 선언 순서가 중요하다. 같은 설명에 "routes declared BEFORE the mount win" 이라고
-# 적혀 있다. 그래서 `/api/*` 를 **위에서 먼저** 선언하고 mount 를 마지막에 둔다 —
-# 순서를 바꾸면 `/api/predict` 가 정적 파일 쪽으로 먹힌다 (D-061).
+# 선언 순서가 중요하다. 먼저 선언한 것이 이기므로 `/api/*` 를 **위에서 먼저** 선언하고
+# mount 를 마지막에 둔다 — 순서를 바꾸면 로컬에서 `/api/*` 가 정적 파일 쪽으로 먹힌다.
 STATIC = ROOT / "public"
 if STATIC.is_dir():
     from fastapi.staticfiles import StaticFiles

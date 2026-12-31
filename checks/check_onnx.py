@@ -9,7 +9,7 @@
 
     python3 checks/check_onnx.py
 """
-import sys, json, warnings, pathlib
+import sys, warnings, pathlib
 import numpy as np, pandas as pd
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]

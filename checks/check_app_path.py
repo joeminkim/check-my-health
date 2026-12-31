@@ -41,7 +41,7 @@ def chk(label, cond, note=""):
     print(f"  {'✅' if cond else '❌'} {label} {note}")
 
 
-from _reverse import as_answers, dm_diagnosis   # noqa: E402
+from _reverse import as_answers   # noqa: E402
 
 
 ch, _ = D.load_cohort()

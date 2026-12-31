@@ -7,7 +7,7 @@
 다른 검산이 돌아버리지 않는다.
 """
 import sys, pathlib
-import numpy as np, pandas as pd
+import pandas as pd
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "prep"))
 import features as F                                      # noqa: E402
