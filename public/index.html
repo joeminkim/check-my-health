@@ -333,11 +333,11 @@ let questionTimer;
 let stopped = null;  // 막힌 이유
 let request = null;
 let submitFailed = false;
-let 결과카드 = null;    // 결과를 보여주는 중이면 서버가 준 카드 배열
-let 건의중 = null;    // 의견을 적는 중이면 {어디}
-let 건의감사 = false; // 방금 보냈으면 한 번만 고맙다고 한다
-let 의향답 = null;
-let 물음 = [];        // 결과를 보고 눌러서 물은 것들 (누른 순서)
+let resultCards = null;    // 결과를 보여주는 중이면 서버가 준 카드 배열
+let suggesting = null;    // 의견을 적는 중이면 {where}
+let suggestThanks = false; // 방금 보냈으면 한 번만 고맙다고 한다
+let intentAnswer = null;
+let askedQuestions = [];        // 결과를 보고 눌러서 물은 것들 (누른 순서)
 
 const byId = id => Q.find(q => q.id === id);
 const applies = q => !q.when || q.when(A);
@@ -350,35 +350,35 @@ const SID = (crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).sli
    끝까지 답한 사람은 /api/predict 가 남긴다. 여기서 남기는 것은 **그러지
    않은 사람**이다. 보내는 것은 미리 정해둔 이름뿐이고, 사람이 적은 값(나이·
    키·몸무게)은 한 글자도 보내지 않는다. 실패해도 화면은 그대로 간다. */
-let 시작보냄 = false, 떠남보냄 = false, 고친횟수 = 0, 결과봤다 = false;
-const 고친칸 = [];
+let startSent = false, leaveSent = false, editCount = 0, resultSeen = false;
+const editedFields = [];
 
 /* 질문마다 머문 시간(초). 질문이 화면에 떠 있는 동안만 센다 — 뜸·막힘·의견
    적는 동안은 멈춘다. 되돌아가 다시 답하면 **더한다**(총 몇 초 들였나). */
-const 머문 = {};
-let 보인 = null;                         // {id, t} — 지금 떠 있는 질문
-function 재기(){
-  if (!보인) return;
-  머문[보인.id] = Math.min(3600, (머문[보인.id] || 0) + (performance.now() - 보인.t) / 1000);
-  보인 = null;
+const dwellTimes = {};
+let visibleQuestion = null;                         // {id, t} — 지금 떠 있는 질문
+function recordDwell(){
+  if (!visibleQuestion) return;
+  dwellTimes[visibleQuestion.id] = Math.min(3600, (dwellTimes[visibleQuestion.id] || 0) + (performance.now() - visibleQuestion.t) / 1000);
+  visibleQuestion = null;
 }
 
-function ev(무엇, 어디, 떠나며, 더){
-  const 몸 = JSON.stringify({sid:SID, 무엇, ...(어디 ? {어디} : {}),
-                             깊이:answered().length, 고침:고친횟수, ...더});
+function ev(what, where, leaving, extra){
+  const body = JSON.stringify({sid:SID, 무엇:what, ...(where ? {어디:where} : {}),
+                             깊이:answered().length, 고침:editCount, ...extra});
   /* 창을 닫는 중에는 fetch 가 취소된다 — 그래서 이탈 기록이 통째로 날아간다.
      sendBeacon 은 문서가 사라진 뒤에도 브라우저가 대신 보낸다. */
-  if (떠나며 && navigator.sendBeacon)
-    return navigator.sendBeacon("/api/event", new Blob([몸], {type:"application/json"}));
+  if (leaving && navigator.sendBeacon)
+    return navigator.sendBeacon("/api/event", new Blob([body], {type:"application/json"}));
   fetch("/api/event", {method:"POST", headers:{"Content-Type":"application/json"},
-                       body:몸, keepalive:true}).catch(() => {});
+                       body:body, keepalive:true}).catch(() => {});
 }
 
 /* 탭을 옮길 때마다 보내면 한 사람이 여러 줄이 된다. **한 번만** 보내고,
    결과를 이미 본 사람은 보내지 않는다. */
 document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState !== "hidden" || 떠남보냄 || 결과봤다 || !시작보냄) return;
-  떠남보냄 = true;
+  if (document.visibilityState !== "hidden" || leaveSent || resultSeen || !startSent) return;
+  leaveSent = true;
   ev("떠남", stopped ? "막힘" : (nextQ() ? nextQ().id : "확인"), true);
 });
 
@@ -443,25 +443,25 @@ function draw(){
     h += mine(q.id, shown(q));
   }
   logEl.innerHTML = h;
-  drawSegs(결과카드 !== null);
-  askEl.innerHTML = (건의감사 ? say("보내주셔서 고마워요. 하던 곳에서 이어서 하시면 돼요.") : "")
-    + (건의중 ? suggestArea() : questionTimer ? typing() : stopped ? stopArea() : askArea());
-  건의감사 = false;
-  const q = 건의중 || questionTimer || stopped || 결과카드 !== null ? null : nextQ();
-  if (!q || 보인?.id !== q.id) { 재기(); if (q) 보인 = {id:q.id, t:performance.now()}; }
+  drawSegs(resultCards !== null);
+  askEl.innerHTML = (suggestThanks ? say("보내주셔서 고마워요. 하던 곳에서 이어서 하시면 돼요.") : "")
+    + (suggesting ? suggestArea() : questionTimer ? typing() : stopped ? stopArea() : askArea());
+  suggestThanks = false;
+  const q = suggesting || questionTimer || stopped || resultCards !== null ? null : nextQ();
+  if (!q || visibleQuestion?.id !== q.id) { recordDwell(); if (q) visibleQuestion = {id:q.id, t:performance.now()}; }
   bind();
   const f = askEl.querySelector("input,textarea"); if (f) f.focus();
-  const card = 결과카드 !== null && !건의중 && askEl.querySelector(".out");
+  const card = resultCards !== null && !suggesting && askEl.querySelector(".out");
   if (card && card.scrollIntoView) card.scrollIntoView({block:"start", behavior:"smooth"});
   else window.scrollTo({top:document.body.scrollHeight, behavior:"smooth"});
 }
 
 /* 일이 틀어진 자리에서만 묻는다. 끝까지 간 사람만 보는 곳에 물으면,
    버그를 만난 사람은 거기 도달하지 못한다. */
-const 알려주세요 = 앞 => `${앞} <button type="button" class="inv" data-suggest>알려주세요</button>`;
+const tellUsLink = prefix => `${prefix} <button type="button" class="inv" data-suggest>알려주세요</button>`;
 
-function 지금자리(){
-  return 결과카드 !== null ? "결과" : stopped ? "막힘" : nextQ() ? nextQ().id : "확인";
+function currentPlace(){
+  return resultCards !== null ? "결과" : stopped ? "막힘" : nextQ() ? nextQ().id : "확인";
 }
 
 function suggestArea(){
@@ -477,7 +477,7 @@ function suggestArea(){
 function openSuggest(){
   clearTimeout(questionTimer);
   questionTimer = undefined;
-  건의중 = {어디: 지금자리()};
+  suggesting = {where: currentPlace()};
   draw();
 }
 
@@ -488,8 +488,8 @@ async function sendSuggest(){
   b.disabled = true; b.textContent = "보내고 있어요…";
   try {
     const r = await fetch("/api/suggest", {method:"POST", headers:{"Content-Type":"application/json"},
-      body: JSON.stringify({sid:SID, 글:t.value, 어디:건의중.어디})});
-    if (r.ok) { 건의중 = null; 건의감사 = true; draw(); return; }
+      body: JSON.stringify({sid:SID, 글:t.value, 어디:suggesting.where})});
+    if (r.ok) { suggesting = null; suggestThanks = true; draw(); return; }
     const d = await r.json().catch(() => ({}));
     err.textContent = r.status === 413 && d.error ? d.error
       : "지금은 보낼 수 없어요. 잠시 뒤에 다시 눌러주세요.";
@@ -505,12 +505,12 @@ function stopArea(){
   const fix = (stopped.fix || []).map(id =>
     `<button type="button" data-edit="${id}">${byId(id).label} 고치기</button>`).join("");
   return say(`<strong>${stopped.head}</strong>`, stopped.body,
-             알려주세요("왜 막혔는지 모르겠으면"))
+             tellUsLink("왜 막혔는지 모르겠으면"))
     + (fix ? `<div class="opts" style="--d:${(stopped.body.length + 1) * 110}ms">${fix}</div>` : "");
 }
 
 function askArea(){
-  if (결과카드 !== null) return resultArea();
+  if (resultCards !== null) return resultArea();
   const q = nextQ();
   if (!q) return reviewArea();
   let h = qSay(q);
@@ -531,18 +531,18 @@ function reviewArea(){
   ).join("");
   return `<div class="review"><h2>적으신 내용을 확인해 주세요</h2>
     <dl>${rows}</dl>
-    ${submitFailed ? `<p class="err" role="alert">지금은 결과를 계산할 수 없어요. 잠시 뒤에 다시 눌러주세요. ${알려주세요("계속 안 되면")}</p>` : ""}
+    ${submitFailed ? `<p class="err" role="alert">지금은 결과를 계산할 수 없어요. 잠시 뒤에 다시 눌러주세요. ${tellUsLink("계속 안 되면")}</p>` : ""}
     <button type="button" class="go" id="submit">이대로 결과 보기</button></div>`;
 }
 
 /* ── 답 받기 ───────────────────────────────────────────────────── */
 function put(id, value){
-  재기();
+  recordDwell();
   A[id] = value;
   for (const q of Q)                    // 앞 답이 바뀌어 안 묻게 된 칸은 버린다
     if (A[q.id] !== undefined && !applies(q)) { delete A[q.id]; }
   stopped = gate(A);
-  if (!시작보냄) { 시작보냄 = true; ev("시작"); }
+  if (!startSent) { startSent = true; ev("시작"); }
   if (stopped) ev("막힘", stopped.why);   // 플래그가 아니라 **줄**. 또 막히면 또 남는다
   // 답한 직후에 다음 질문이 **곧바로** 뜨면 폼처럼 읽힌다. 짧게 뜸을 둔다.
   questionTimer = setTimeout(() => { questionTimer = undefined; draw(); }, 420);
@@ -565,10 +565,10 @@ function edit(id){
   request?.abort();
   request = null;
   submitFailed = false;
-  고친횟수++;
-  고친칸.push(id);
-  결과카드 = null;
-  건의중 = null;
+  editCount++;
+  editedFields.push(id);
+  resultCards = null;
+  suggesting = null;
   delete A[id];
   stopped = gate(A);
   draw();
@@ -588,24 +588,24 @@ function bind(){
      올라가서 방금 받은 답이 화면 밖으로 나간다. */
   askEl.querySelectorAll("[data-ask]").forEach(b => b.onclick = () => {
     const id = b.dataset.ask;
-    if (!QA.some(q => q[0] === id) || 물음.includes(id)) return;   // 목록 밖은 받지 않는다
-    물음.push(id);
+    if (!QA.some(q => q[0] === id) || askedQuestions.includes(id)) return;   // 목록 밖은 받지 않는다
+    askedQuestions.push(id);
     ev("물음", id);
     b.hidden = true;
     document.getElementById("qa-" + id).hidden = false;
-    if (물음.length === QA.length) document.getElementById("qa-opts").hidden = true;
+    if (askedQuestions.length === QA.length) document.getElementById("qa-opts").hidden = true;
     window.scrollTo({top:document.body.scrollHeight, behavior:"smooth"});
   });
   askEl.querySelectorAll("[data-intent]").forEach(b => b.onclick = () => {
-    의향답 = b.dataset.intent;
-    ev("의향", 의향답);
+    intentAnswer = b.dataset.intent;
+    ev("의향", intentAnswer);
     document.getElementById("intent").innerHTML = intentArea();
     window.scrollTo({top:document.body.scrollHeight, behavior:"smooth"});
   });
   const so = document.getElementById("sugok");
   if (so){
     so.onclick = sendSuggest;
-    document.getElementById("sugno").onclick = () => { 건의중 = null; draw(); };
+    document.getElementById("sugno").onclick = () => { suggesting = null; draw(); };
   }
   document.querySelectorAll("[data-edit]").forEach(b =>
     b.onclick = () => edit(b.dataset.edit));
@@ -660,61 +660,61 @@ async function submit(){
 }
 
 function result(cards){
-  결과봤다 = true;
-  결과카드 = cards;
+  resultSeen = true;
+  resultCards = cards;
   draw();
-  const 초 = {};
-  for (const [k, v] of Object.entries(머문)) 초[k] = Math.round(v * 10) / 10;
-  ev("마침", null, false, {머문시간: 초, 고친칸: 고친칸.slice(0, 20)});
+  const seconds = {};
+  for (const [k, v] of Object.entries(dwellTimes)) seconds[k] = Math.round(v * 10) / 10;
+  ev("마침", null, false, {머문시간: seconds, 고친칸: editedFields.slice(0, 20)});
 }
 
-const 지침 = "https://www.diabetes.or.kr/bbs/?code=guide";
-const 합의문 = "https://doi.org/10.4093/dmj.2025.0978";   // 110·6.1 은 권고 4-2. 진료지침에는 해설에만 나온다
+const GUIDELINE_URL = "https://www.diabetes.or.kr/bbs/?code=guide";
+const CONSENSUS_URL = "https://doi.org/10.4093/dmj.2025.0978";   // 110·6.1 은 권고 4-2. 진료지침에는 해설에만 나온다
 
 /* ── 카드마다 무엇을 예측하는지 ────────────────────────────────────
    **글자는 화면이 가진다** — 서버는 코드만 보낸다(계약 4절). 서버에도 글자가
    생기면 대본·화면·서버 세 군데가 되고, 어긋나면 사용자가 다른 말을 듣는다.
 
-   `기준` 은 (항목, 방향, 값) 세 쪽이다. **방향을 모든 줄에 적고 숫자 앞에
+   `criteria` 는 (항목, 방향, 값) 세 쪽이다. **방향을 모든 줄에 적고 숫자 앞에
    둔다** — HDL 만 반대라고 덧붙이면 "넷 다 높으면 걸린다" 를 받아들였다가
    되돌려야 한다. HDL 단독 양성 409명이 네 축 중 가장 큰 집단이라, 이 줄에서
    방향을 놓치면 가장 큰 집단이 정반대로 읽는다 (계약 12절 ㉤).
 
-   `단위` 를 칸 제목으로 빼는 건 **지질에서만** 된다. 혈당은 mg/dL 과 % 가
+   `unit` 을 칸 제목으로 빼는 건 **지질에서만** 된다. 혈당은 mg/dL 과 % 가
    섞여서 줄마다 쓴다. */
-const 카드글 = {
+const CARD_TEXT = {
   dm: {
-    단위: null,
-    기준: [["공복혈당", "높음", "110mg/dL 이상"],
+    unit: null,
+    criteria: [["공복혈당", "높음", "110mg/dL 이상"],
           ["당화혈색소", "높음", "6.1% 이상"]],
     // 표에 딸린 말이다. **출처 앞**에 둔다 — 같은 합의문에 나오는 숫자라
     // 출처 뒤로 가면 근거가 끊긴 것처럼 보인다.
-    덧붙임: "참고로 당뇨병 진단 기준은 당화혈색소 6.5% 이상이에요.",
-    한계: `이 결과는 진단이 아니에요. 어떤 항목이 기준에 해당하는지는 실제
+    addendum: "참고로 당뇨병 진단 기준은 당화혈색소 6.5% 이상이에요.",
+    limits: `이 결과는 진단이 아니에요. 어떤 항목이 기준에 해당하는지는 실제
            혈액검사를 통해 확인해야 해요.`,
-    출처: `<a href="${합의문}" target="_blank" rel="noopener">2025 대한당뇨병학회 합의문 (추가 검사를 고려하는 기준)</a>`,
+    source: `<a href="${CONSENSUS_URL}" target="_blank" rel="noopener">2025 대한당뇨병학회 합의문 (추가 검사를 고려하는 기준)</a>`,
   },
   lipid: {
-    단위: "mg/dL",
-    기준: [["총콜레스테롤", "높음", "240 이상"],
+    unit: "mg/dL",
+    criteria: [["총콜레스테롤", "높음", "240 이상"],
           ["중성지방", "높음", "200 이상"],
           ["LDL 콜레스테롤", "높음", "160 이상"],
           ["HDL 콜레스테롤", "낮음", "40 미만"]],
-    한계: `이 결과는 진단이 아니에요. 어떤 항목이 기준에 해당하는지는 실제
+    limits: `이 결과는 진단이 아니에요. 어떤 항목이 기준에 해당하는지는 실제
            혈액검사를 통해 확인해야 해요.`,
-    출처: "한국지질동맥경화학회 『이상지질혈증 진료지침 제5판』(2022) 표 2-1",
+    source: "한국지질동맥경화학회 『이상지질혈증 진료지침 제5판』(2022) 표 2-1",
   },
   uric: {
-    단위: null,
-    기준: [["혈중 요산", "높음", "7.0mg/dL 이상 (남녀 같은 기준)"]],
+    unit: null,
+    criteria: [["혈중 요산", "높음", "7.0mg/dL 이상 (남녀 같은 기준)"]],
     // 기준이 하나뿐이라 "어떤 항목이 걸리는지는 모른다" 를 뺀다 — 당연한 말이 된다.
-    한계: "이 결과는 진단이 아니에요.",
-    출처: "질병관리청 국가건강정보포털 「통풍」",
+    limits: "이 결과는 진단이 아니에요.",
+    source: "질병관리청 국가건강정보포털 「통풍」",
   },
 };
 
 /* 서버가 보내는 안내 **코드** → 화면 글자 (계약 4절). */
-const 안내글 = {
+const NOTICE_TEXT = {
   dm_annual_lipid: "대한당뇨병학회에서는 당뇨가 있다면 해마다 지질검사를 받기를 권고하고 있어요.",
 };
 
@@ -722,21 +722,21 @@ const 안내글 = {
    `uric_low_70f` — 70세 이상 여성에서만 모델이 낮게 본다. 여섯 칸 중 낮게
    보는 칸은 그 하나뿐이고(실제/예측 2.05), 50-69 는 0.88·0.90 으로 거의
    맞는다. 표는 `docs/calibration_age_sex.md`. */
-const 숨김글 = {
+const HIDDEN_TEXT = {
   uric_low_70f: "70세 이상 여성에서는 요산 수치가 실제보다 낮게 예측돼서 확률을 알려드리지 않을게요.",
 };
 
 /* 기준 개수가 문장을 바꾼다. **개수를 코드에 적지 않는다** — 표 길이에서 센다. */
-const 세는말 = ["", "", "두", "세", "네", "다섯", "여섯"];
-const 기준문 = n => n === 1 ? "아래 기준에"
-                           : `아래 ${세는말[n] || n} 가지 기준 중 하나 이상에`;
+const COUNT_WORDS = ["", "", "두", "세", "네", "다섯", "여섯"];
+const criteriaPhrase = n => n === 1 ? "아래 기준에"
+                           : `아래 ${COUNT_WORDS[n] || n} 가지 기준 중 하나 이상에`;
 
-function 기준표(글){
-  const 머리 = 글.단위 ? `해당 기준 (${글.단위})` : "해당 기준";
-  const 줄 = 글.기준.map(([항목, 방향, 값]) =>
-    `<tr><td>${항목}</td><td><b>${방향}</b> · ${값}</td></tr>`).join("");
-  return `<table class="crit"><thead><tr><th>검사 항목</th><th>${머리}</th></tr></thead>
-          <tbody>${줄}</tbody></table>`;
+function criteriaTable(text){
+  const header = text.unit ? `해당 기준 (${text.unit})` : "해당 기준";
+  const rows = text.criteria.map(([item, direction, value]) =>
+    `<tr><td>${item}</td><td><b>${direction}</b> · ${value}</td></tr>`).join("");
+  return `<table class="crit"><thead><tr><th>검사 항목</th><th>${header}</th></tr></thead>
+          <tbody>${rows}</tbody></table>`;
 }
 
 /* 카드 한 장. 상태에 따라 큰 숫자가 있기도 없기도 하다.
@@ -746,23 +746,23 @@ function 기준표(글){
      ineligible   왜 못 보여주는지. **되묻지 않는다**
      unavailable  지금은 못 보여준다
 
-   지질·요산 카드에 당뇨 검사 설명이 붙지 않게 **카드글을 id 로 찾는다.** */
-function 카드상자(c){
-  const 글 = 카드글[c.id];
-  const 이름 = `<p class="name">${esc(c.label)}</p>`;
+   지질·요산 카드에 당뇨 검사 설명이 붙지 않게 **`CARD_TEXT` 를 id 로 찾는다.** */
+function cardBox(c){
+  const text = CARD_TEXT[c.id];
+  const nameHtml = `<p class="name">${esc(c.label)}</p>`;
   /* **`ok` 가 아니면 숫자를 그리지 않는다.** 이름을 하나씩 대면(ineligible·
      unavailable) 서버가 상태를 하나 늘릴 때마다 여기 빠진다. 실제로 빠져 있었다
      — `uncomputable`(app_input 3단계) 은 확률이 null 인데 이 줄을 통과했고,
      `null * 100` 이 0 이 되어 **"0.0% · 약 0명"** 을 찍었다. 거짓 안심이고,
      2026-12-12 에 이미 한 번 실패한 방향이다. */
   if (c.status !== "ok")
-    return `<div class="turn"><div class="out off">${이름}
+    return `<div class="turn"><div class="out off">${nameHtml}
       <p class="fine">${esc(c.reason || "지금은 보여드릴 수 없어요.")}</p>
     </div></div>`;
   // 확률이 비었는지는 **확률로** 판단한다. 숫자가 없는데 0 을 찍느니 안 찍는다.
-  const 숫자없음 = c.probability === null || c.probability === undefined;
-  if (!글)                                   // 등록은 됐는데 글이 아직 없는 카드
-    return `<div class="turn"><div class="out">${이름}` + (숫자없음 ? "" :
+  const noNumber = c.probability === null || c.probability === undefined;
+  if (!text)                                   // 등록은 됐는데 글이 아직 없는 카드
+    return `<div class="turn"><div class="out">${nameHtml}` + (noNumber ? "" :
       `<p class="pct">${(c.probability * 100).toFixed(1)}<i>%</i></p>`) + `</div></div>`;
 
   /* 숨긴 카드는 **숫자와 "약 N명…" 문장 자리에 왜 없는지를 쓴다** (㉥ ①,
@@ -776,21 +776,21 @@ function 카드상자(c){
      **숫자를 감추는 기준은 사유 코드가 아니라 확률이 비었는지다.** 코드로
      가르면, 코드가 없는 채로 확률만 빈 응답에 0.0% 가 찍힌다. 코드는 어떤
      설명을 쓸지 고르는 데만 쓴다. */
-  const 숨김 = c.hidden_reason_code;
-  const 머리 = 숫자없음
-    ? (숨김글[숨김] ? `<p class="said">${숨김글[숨김]}</p>` : "")
+  const hiddenCode = c.hidden_reason_code;
+  const mainHtml = noNumber
+    ? (HIDDEN_TEXT[hiddenCode] ? `<p class="said">${HIDDEN_TEXT[hiddenCode]}</p>` : "")
     : `<p class="pct">${(c.probability * 100).toFixed(1)}<i>%</i></p>
        <p class="said">같은 답변을 한 사람 100명이 혈액검사를 받는다면,
           <strong>약 ${Math.round(c.probability * 100)}명</strong>이
-          ${기준문(글.기준.length)} 해당할 것으로 예상돼요.</p>`;
-  const 안내 = c.notice && 안내글[c.notice]
-    ? `<p class="hint">${안내글[c.notice]}</p>` : "";
-  return `<div class="turn"><div class="out">${이름}${안내}${머리}
-    ${머리 ? '<hr class="hr">' : ""}
-    ${기준표(글)}
-    ${글.덧붙임 ? `<p class="also">${글.덧붙임}</p>` : ""}
-    <p class="src">— ${글.출처}</p>
-    <p class="fine">${글.한계}</p>
+          ${criteriaPhrase(text.criteria.length)} 해당할 것으로 예상돼요.</p>`;
+  const notice = c.notice && NOTICE_TEXT[c.notice]
+    ? `<p class="hint">${NOTICE_TEXT[c.notice]}</p>` : "";
+  return `<div class="turn"><div class="out">${nameHtml}${notice}${mainHtml}
+    ${mainHtml ? '<hr class="hr">' : ""}
+    ${criteriaTable(text)}
+    ${text.addendum ? `<p class="also">${text.addendum}</p>` : ""}
+    <p class="src">— ${text.source}</p>
+    <p class="fine">${text.limits}</p>
   </div></div>`;
 }
 
@@ -815,7 +815,7 @@ const QA = [
   ["검사", "그래서 검사를 받아야 하나요?", [
     "이 숫자만으로는 정할 수 없어요. 전단계인지 당뇨병인지는 검사를 받아야 갈려요.",
     "공복혈당은 국가건강검진에 들어 있고, 가까운 의원에서도 공복혈당·당화혈색소를 볼 수 있어요.",
-    `검사 대상인지는 진료 지침을 따라요 — <a href="${지침}" target="_blank" rel="noopener">2025 대한당뇨병학회 진료지침</a>.`]],
+    `검사 대상인지는 진료 지침을 따라요 — <a href="${GUIDELINE_URL}" target="_blank" rel="noopener">2025 대한당뇨병학회 진료지침</a>.`]],
 ];
 
 /* 셋을 **미리 다 그려 두고** 물은 것만 보인다. 누를 때마다 HTML 을 다시
@@ -823,13 +823,13 @@ const QA = [
    넣는 일 자체가 없어진다. 보이는 순서는 누른 순서가 아니라 QA 순서다.
    어느 쪽으로 눌러도 읽는 순서가 같다. */
 function qaArea(){
-  const 답들 = QA.map(([id, 묻, 답]) =>
-    `<div id="qa-${id}"${물음.includes(id) ? "" : " hidden"}>`
-    + `<div class="turn mine"><span class="me">${묻}</span></div>` + say(...답) + `</div>`).join("");
-  const 버튼 = QA.map(([id, 묻]) =>
-    `<button type="button" data-ask="${id}"${물음.includes(id) ? " hidden" : ""}>${묻}</button>`).join("");
-  return 답들 + `<div class="opts" id="qa-opts"${물음.length === QA.length ? " hidden" : ""}>`
-    + 버튼 + `</div>`;
+  const answersHtml = QA.map(([id, question, answer]) =>
+    `<div id="qa-${id}"${askedQuestions.includes(id) ? "" : " hidden"}>`
+    + `<div class="turn mine"><span class="me">${question}</span></div>` + say(...answer) + `</div>`).join("");
+  const buttonsHtml = QA.map(([id, question]) =>
+    `<button type="button" data-ask="${id}"${askedQuestions.includes(id) ? " hidden" : ""}>${question}</button>`).join("");
+  return answersHtml + `<div class="opts" id="qa-opts"${askedQuestions.length === QA.length ? " hidden" : ""}>`
+    + buttonsHtml + `</div>`;
 }
 
 /* 서버에 보내는 값은 셋으로 정해져 있다 — 화면 문구와 따로 둔다. */
@@ -837,7 +837,7 @@ const INTENT = [["네, 받아볼 생각이에요","받아볼생각"],["아니요
                 ["이미 받을 예정이었어요","이미예정"]];
 
 function intentArea(){
-  if (의향답) return `<div class="turn mine"><span class="me">${INTENT.find(o => o[1] === 의향답)[0]}</span></div>`
+  if (intentAnswer) return `<div class="turn mine"><span class="me">${INTENT.find(o => o[1] === intentAnswer)[0]}</span></div>`
     + say("알려주셔서 고마워요.");
   /* 카드가 셋이어도 **한 번만 묻는다.** 세 카드가 가리키는 것은 결국 한 번의
      혈액검사다 — 공복혈당·지질·요산을 같은 채혈로 본다. 카드마다 물으면 같은
@@ -865,24 +865,24 @@ function resultArea(){
      세면 확률을 숨긴 카드(70세 이상 여성 요산)가 여기 들어가서, 머리줄이
      "요산 결과만 알려드릴게요" 라고 약속해 놓고 그 카드에는 숫자가 없다.
      숨긴 카드는 양쪽 어디에도 넣지 않는다 — 막힌 것도 아니기 때문이다. */
-  const 보임 = 결과카드.filter(c => c.status === "ok" && c.probability !== null)
+  const shownLabels = resultCards.filter(c => c.status === "ok" && c.probability !== null)
                       .map(c => c.label);
-  const 막힘 = 결과카드.filter(c => c.status !== "ok").map(c => c.label);
-  const 머리 = !막힘.length ? "" : say("알려주셔서 고마워요." + (보임.length
-    ? ` ${esc(막힘.join(" · "))} 결과는 보여드릴 수 없어서, ${esc(보임.join(" · "))} 결과만 알려드릴게요.`
+  const blockedLabels = resultCards.filter(c => c.status !== "ok").map(c => c.label);
+  const intro = !blockedLabels.length ? "" : say("알려주셔서 고마워요." + (shownLabels.length
+    ? ` ${esc(blockedLabels.join(" · "))} 결과는 보여드릴 수 없어서, ${esc(shownLabels.join(" · "))} 결과만 알려드릴게요.`
     : " 적어주신 답으로는 보여드릴 수 있는 결과가 없어요."));
 
   /* 카드 순서는 **등록 순서**다. 확률 크기로 정렬하지 않는다 — 검사 기준이
      서로 달라 같은 척도처럼 보이면 안 된다. 특히 요산은 성별로 자릿수가
      다르다(남성 평균 예측 18.8%, 여성 1.8%). 계약 4절. */
-  const 상자 = 결과카드.map(카드상자).join("");
+  const boxes = resultCards.map(cardBox).join("");
 
   /* 눌러서 묻는 셋은 **혈당 카드 전용**이다 — 110mg/dL·6.1% 설명이라,
      혈당이 막힌 사람에게 보이면 받지도 않은 숫자를 설명하게 된다. */
-  const dm열림 = 결과카드.some(c => c.id === "dm" && c.status === "ok");
-  return 머리 + 상자
-    + (dm열림 ? `<div id="qa">${qaArea()}</div>` : "")
-    + (보임.length ? `<div id="intent">${intentArea()}</div>` : "");
+  const dmShown = resultCards.some(c => c.id === "dm" && c.status === "ok");
+  return intro + boxes
+    + (dmShown ? `<div id="qa">${qaArea()}</div>` : "")
+    + (shownLabels.length ? `<div id="intent">${intentArea()}</div>` : "");
 }
 
 document.getElementById("sug").onclick = openSuggest;

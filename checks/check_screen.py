@@ -172,7 +172,7 @@ chk("사람 수를 소수점으로 세지 않는다", "Math.round(c.probability 
 # ── ⑤ 카드 셋 — 등록표와 화면 글자가 맞는지 ──────────────────────────
 # 글자는 화면이 가지고 서버는 코드만 보낸다(계약 4절). 그래서 **등록된 카드마다
 # 화면에 글이 있는지**는 여기서만 확인할 수 있다. 없으면 제목과 숫자만 뜬다.
-카드글 = HTML.split("const 카드글 = {")[1].split("\n};")[0]
+카드글 = HTML.split("const CARD_TEXT = {")[1].split("\n};")[0]
 for c in AI.CARDS:
     chk(f"{c['id']} 카드의 글이 화면에 있다", re.search(rf"^  {c['id']}:", 카드글, re.M))
     chk(f"  {c['id']} 라벨이 등록표와 같다", f'"{c["라벨"]}"' in HTML or c["라벨"] in HTML,
@@ -180,7 +180,7 @@ for c in AI.CARDS:
 
 # 방향은 **숫자 앞**에 온다. 괄호로 뒤에 붙이면 덧붙인 말처럼 읽혀 눈이
 # 숫자에서 멈춘다 — HDL 단독 양성 409명이 정반대로 읽는다 (계약 12절 ㉤).
-chk("기준 표가 방향을 숫자 앞에 찍는다", "<b>${방향}</b> · ${값}" in HTML)
+chk("기준 표가 방향을 숫자 앞에 찍는다", "<b>${direction}</b> · ${value}" in HTML)
 chk("기준 줄마다 방향이 있다",
     all(len(m) == 3 for m in re.findall(r'\["([^"]+)", "([^"]+)", "([^"]+)"\]', 카드글)),
     "항목·방향·값 세 쪽")
@@ -188,26 +188,26 @@ for 방향 in ("높음", "낮음"):
     chk(f"'{방향}' 줄이 있다", f'"{방향}"' in 카드글)
 
 # 기준 개수를 코드에 적지 않는다 — 표 길이에서 센다 (계약 12절 ㉤).
-chk("기준 개수를 표 길이에서 센다", "기준문(글.기준.length)" in HTML)
+chk("기준 개수를 표 길이에서 센다", "criteriaPhrase(text.criteria.length)" in HTML)
 for 박힌 in ('"두 가지 기준', '"네 가지 기준', "아래 두 가지", "아래 네 가지"):
     chk(f"개수를 문구에 박지 않았다 ({박힌})", 박힌 not in HTML)
 
 # 안내는 서버가 **코드**로 보낸다. 화면의 번역표와 서버 코드가 맞아야 한다.
 안내서버 = {AI._notice_lipid({"dm": AI.DM_DX["있다"]})}
-안내화면 = set(re.findall(r"^  (\w+):", HTML.split("const 안내글 = {")[1]
+안내화면 = set(re.findall(r"^  (\w+):", HTML.split("const NOTICE_TEXT = {")[1]
                         .split("\n};")[0], re.M))
 chk("안내 코드가 서버와 같다", 안내화면 == 안내서버, f"화면 {안내화면} · 서버 {안내서버}")
 
 # 70세 이상 여성 요산 카드의 자리를 채웠다 (㉥ ①, 2026-12-20). 서버는 **코드**만
-# 보내고 글자는 화면의 `숨김글` 이 가진다 — 계약 4절.
+# 보내고 글자는 화면의 `HIDDEN_TEXT` 가 가진다 — 계약 4절.
 숨김서버 = {AI._hide_uric({"sex": AI.SEX["여"], "age": AI.URIC_HIDE_AGE})}
-숨김화면 = set(re.findall(r"^  (\w+):", HTML.split("const 숨김글 = {")[1]
+숨김화면 = set(re.findall(r"^  (\w+):", HTML.split("const HIDDEN_TEXT = {")[1]
                         .split("\n};")[0], re.M))
 chk("숨김 코드가 서버와 같다", 숨김화면 == 숨김서버, f"화면 {숨김화면} · 서버 {숨김서버}")
 chk("서버가 숨김 사유를 글자로 보내지 않는다",
     all(not re.search(r"[가-힣]", c or "") for c in 숨김서버),
     "글자가 서버에 있으면 화면·대본과 세 군데가 된다")
-chk("숨긴 카드가 왜 없는지를 쓴다", "숨김글[숨김]" in HTML,
+chk("숨긴 카드가 왜 없는지를 쓴다", "HIDDEN_TEXT[hiddenCode]" in HTML,
     "숫자만 빼고 아무 말도 없으면 고장으로 읽힌다")
 # 방향("실제보다 낮게")을 밝히는 것이 이 문장의 핵심이다. 낮은 숫자가 거짓
 # 안심으로 읽히는 것이 2026-12-12 의 실패였다.

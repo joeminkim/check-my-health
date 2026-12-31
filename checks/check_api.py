@@ -107,7 +107,7 @@ with TestClient(api.app, raise_server_exceptions=False) as c:
     chk("/ 가 HTML 을 내준다", r.status_code == 200 and "text/html" in r.headers.get("content-type", ""),
         f"({r.status_code} · {len(r.content)}b)")
     # 첫 화면이 아니라 확률이 나오는 결과 카드에 있어야 한다 (docs/app_script.md)
-    한계 = r.text.count("    한계: ")
+    한계 = r.text.count("    limits: ")
     chk("결과 카드마다 '이 결과는 진단이 아니에요' 가 있다",
         한계 > 0 and r.text.count("이 결과는 진단이 아니에요.") == 한계, f"({한계}장)")
     chk("/api/healthz 가 정적에 먹히지 않는다", c.get("/api/healthz").status_code == 200)
