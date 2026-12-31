@@ -530,8 +530,10 @@ async def suggest(request: Request):
     if place is not None and place not in ALLOWED_PLACES:
         return JSONResponse(status_code=400, content={"error": f"모르는 자리: {place!r}"})
 
-    S.save_record("suggestions", {"sid": sid, "text": text.strip(), **({"place": place} if place else {}),
-                 "connection": connection_info(request)})
+    saved_to = S.save_record("suggestions", {"sid": sid, "text": text.strip(),
+                 **({"place": place} if place else {}), "connection": connection_info(request)})
+    if saved_to == "log":        # 내용이 버려졌다. 받았다고 하면 사람이 다시 보낼 기회를 잃는다
+        return JSONResponse(status_code=503, content={"error": "저장하지 못했다"})
     return {"received": True}
 
 

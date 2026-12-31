@@ -157,6 +157,12 @@ chk("앞뒤 공백을 떼고 글은 그대로 남는다",
     남긴것[-1][1]["text"] == "7번째에서 버튼이 안 눌려요", f"({남긴것[-1][1]['text']!r})")
 chk("접속 정보가 같이 남는다", "connection" in 남긴것[-1][1])
 
+정상저장 = api.S.save_record
+api.S.save_record = lambda 종류, 내용: "log"          # 저장소가 죽어 내용이 버려진 때
+r = c.post("/api/suggest", json={"sid": "s1", "text": "시험"})
+chk("저장에 실패하면 받았다고 하지 않는다", r.status_code == 503, f"({r.status_code})")
+api.S.save_record = 정상저장
+
 긴글 = "가" * 1000                                   # 3000바이트 — 상한 안
 r = c.post("/api/suggest", json={"sid": "s1", "text": 긴글})
 chk("한글 1000자는 받는다", r.status_code == 200, f"({r.status_code})")
