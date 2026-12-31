@@ -347,9 +347,8 @@ const answered = () => Q.filter(q => A[q.id] !== undefined && applies(q));
 const SID = (crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2)).slice(0, 12);
 
 /* ── 어디서 그만뒀나 ──────────────────────────────────────────────
-   끝까지 답한 사람은 /api/cards 가 남긴다. 여기서 남기는 것은 **그러지
-   않은 사람**이다. 보내는 것은 미리 정해둔 이름뿐이고, 사람이 적은 값(나이·
-   키·몸무게)은 한 글자도 보내지 않는다. 실패해도 화면은 그대로 간다. */
+   제출은 /api/cards 가 남긴다. 여기서는 **어디까지 갔는지**를 남긴다.
+   보내는 것은 미리 정해둔 이름뿐이고, 사람이 적은 값(나이·키·몸무게)은 한 글자도 보내지 않는다. 실패해도 화면은 그대로 간다. */
 let startSent = false, leaveSent = false, editCount = 0, resultSeen = false;
 const editedFields = [];
 
