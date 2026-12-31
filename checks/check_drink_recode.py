@@ -47,6 +47,12 @@ check("원핫 열 순서가 같다",
       [c for _, c in sorted(pairs)] == sorted(c for _, c in pairs),
       f"{[ (round(d,4), int(c)) for d, c in sorted(pairs) ]}")
 
+# 직접 적은 목록이 아니라 **모델이 쓰는 보기**와 자료에서 나온 값을 본다.
+보기, 값 = set(M.CATS["drink_week"]), set(code.dropna())
+check("정수 표기에는 실수 범주가 없다",
+      len(값) == 6 and 값 | {M.UNKNOWN} == 보기 and all(float(v).is_integer() for v in 보기),
+      f"모델 보기 {sorted(map(float, 보기))}")
+
 # ── 2. 두 표기로 각각 학습해 확률을 대조 ────────────────────────────────
 def fit_with(col, cats):
     saved = M.CATS["drink_week"]
@@ -60,7 +66,7 @@ def fit_with(col, cats):
         M.CATS["drink_week"] = saved
 
 pa, proba_days = fit_with(days, [-1.0] + M.WEEK)
-pb, proba_code = fit_with(code, [-1.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0])
+pb, proba_code = fit_with(code, M.CATS["drink_week"])
 
 diff = np.abs(proba_days - proba_code).max()
 check("9,124명 확률이 같다", diff < 1e-12, f"최대 차이 {diff:.3e}")
@@ -68,9 +74,7 @@ check("계수가 같다",
       np.abs(pa.named_steps["모델"].coef_ - pb.named_steps["모델"].coef_).max() < 1e-10,
       f"최대 차이 {np.abs(pa.named_steps['모델'].coef_ - pb.named_steps['모델'].coef_).max():.3e}")
 
-# ── 3. 바꾸는 이유가 실제로 해소되나 ────────────────────────────────────
-check("정수 표기에는 실수 범주가 없다",
-      all(float(v).is_integer() for v in [-1.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0]))
+# ── 3. 실수 표기를 버린 이유가 여전히 맞나 ────────────────────────────────────
 check("실수 표기에는 반올림이 위험한 값이 있다",
       any(round(v, 3) != v for v in M.WEEK),
       f"{[v for v in M.WEEK if round(v,3) != v]}")

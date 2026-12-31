@@ -183,19 +183,15 @@ for 이름, 몸 in [("글이 없다", {"sid": "s1"}), ("글이 비었다", {"sid
     r = c.post("/api/suggest", json=몸)
     chk(f"{이름} 을 막는다", r.status_code == 400, f"({r.status_code})")
 
-# ── 3-4. 화면이 아직 안 왔는지 / 왔으면 맞는지 ──────────────────────────
-print("\n[화면이 새 항목을 보내기 시작했나]")
+# ── 3-4. 화면이 네 가지를 다 보내는지, 의향 값이 맞는지 ──────────────────
+print("\n[화면이 열림·마침·의향·건의를 보내나]")
 새것 = {"open": '"open"' in HTML, "finish": '"finish"' in HTML, "intent": '"intent"' in HTML,
        "건의": "/api/suggest" in HTML}
 온것 = [k for k, v in 새것.items() if v]
-if not 온것:
-    chk("화면 작업 대기 중 — 넷 다 아직 없다", True, "(43 세션 작업 중)")
-else:
-    chk("일부만 오지 않았다 (넷 다거나 하나도 없어야)", len(온것) == 4,
-        f"(온 것 {온것})")
-    화면의향 = set(re.findall(r'","(\w+)"\]', HTML.split("const INTENT = ")[1].split(";")[0]))
-    chk("화면의 의향 값이 서버 목록과 같다", 화면의향 == set(api.INTENTS),
-        f"(화면 {sorted(화면의향)})")
+chk("넷 다 보낸다", len(온것) == 4, f"(온 것 {온것})")
+화면의향 = set(re.findall(r'","(\w+)"\]', HTML.split("const INTENT = ")[1].split(";")[0]))
+chk("화면의 의향 값이 서버 목록과 같다", 화면의향 == set(api.INTENTS),
+    f"(화면 {sorted(화면의향)})")
 
 # ── 4. 목록에 없는 것은 안 받는다 ───────────────────────────────────────
 print("\n[목록에 없는 것]")
