@@ -37,6 +37,11 @@ else:
 import store as S  # noqa: E402
 
 종류들 = sys.argv[1:] or ["answers", "events", "suggestions"]
+for 종류 in 종류들:
+    if 종류 in ("답", "일", "건의"):          # 항목 이름이 달라 여기서는 None 으로만 보인다
+        sys.exit(f"'{종류}' 은 2026-12-31 전의 옛 기록이다. 이렇게 본다:\n"
+                 f"  python3 prep/store.py dump {종류} csv\n"
+                 "Upstash 의 것을 보려면 먼저:  set -a && . ./.env.local && set +a")
 내보낼곳 = ROOT / "data" / "export"
 내보낼곳.mkdir(parents=True, exist_ok=True)
 

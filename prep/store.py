@@ -144,7 +144,8 @@ def export_records(kind: str, fmt: str = "jsonl") -> str:
         flat_records = [flatten_record(d) for d in records]
         # 읽는 사람 순서로 둔다. 이름순으로 두면 "answers,connection…" 이 되어
         # 첫 칸이 무엇인지 매번 확인해야 한다.
-        first_columns = ["time", "kind", "sid", "result", "probability", "reason", "model", "model_created"]
+        first_columns = ["time", "kind", "sid", "result", "probability", "reason", "model", "model_created",
+                         "때", "종류", "결과", "확률", "이유", "모델", "모델날짜"]   # 옛 한글 기록
         present = {k for d in flat_records for k in d}
         columns = [k for k in first_columns if k in present] + sorted(
             present - set(first_columns), key=lambda k: (k.count("."), k))

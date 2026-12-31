@@ -61,10 +61,16 @@ with TestClient(api.app, raise_server_exceptions=False) as c:
     j = h.json()
     chk("ready=True", j.get("ready") is True)
     chk("모델 버전과 코드 해시를 돌려준다",
-        bool(j.get("model")) and bool(j.get("training_code_hash")),
-        f"({j.get('model')} · 해시 {len(j.get('training_code_hash') or {})}개)")
-    chk("준비까지 걸린 시간을 따로 남긴다", isinstance(j.get("load_ms"), (int, float)),
-        f"({j.get('load_ms')}ms)")
+        bool(j.get("모델")) and bool(j.get("학습 코드 해시")),
+        f"({j.get('모델')} · 해시 {len(j.get('학습 코드 해시') or {})}개)")
+    chk("준비까지 걸린 시간을 따로 남긴다", isinstance(j.get("준비까지"), (int, float)),
+        f"({j.get('준비까지')}ms)")
+    # 상태 코드만 보면 이름이 바뀐 것을 놓친다 — 응답 항목 전체를 못 박는다 (계약 4절)
+    버전 = {"모델", "만든 날", "학습 코드 해시", "입력"}
+    chk("/api/healthz 의 응답 항목이 그대로다", set(j) == {"ready", "준비까지"} | 버전, f"({sorted(j)})")
+    옛 = c.post("/api/predict", json=정상).json()
+    chk("/api/predict 의 응답 항목이 그대로다", set(옛) == {"eligible", "probability"} | 버전,
+        f"({sorted(옛)})")
 
     print("\n[정상 예측]")
     r = c.post("/api/predict", json=정상)

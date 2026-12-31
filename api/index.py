@@ -211,8 +211,9 @@ async def read_body(request: Request):
 
 def _version() -> dict:
     m = STATE["meta"] or {}
-    return {"model": m.get("name"), "created": m.get("만든 날"),
-            "training_code_hash": m.get("학습 코드 해시"), "inputs": m.get("입력")}
+    # 이 이름들은 옛 경로의 응답 계약이라 한글로 둔다 — 계약 4절
+    return {"모델": m.get("name"), "만든 날": m.get("만든 날"),
+            "학습 코드 해시": m.get("학습 코드 해시"), "입력": m.get("입력")}
 
 
 @app.get("/api/healthz")
@@ -227,8 +228,8 @@ def healthz():
     """
     if not STATE["ready"]:
         return JSONResponse(status_code=503, content={"ready": False, "why": STATE["why"],
-                                          "load_ms": STATE["load_ms"]})
-    return {"ready": True, "load_ms": STATE["load_ms"], **_version()}
+                                          "준비까지": STATE["load_ms"]})
+    return {"ready": True, "준비까지": STATE["load_ms"], **_version()}
 
 
 @app.post("/api/predict")
