@@ -27,6 +27,7 @@
 ```
 python_modeling/
 ├── README.md       처음 보는 사람에게 쓴 소개
+├── README.en.md    README.md 의 영어판. 한쪽을 고치면 같이 고친다
 ├── index.md        ← 이 문서. 폴더 안을 자세히
 ├── AGENTS.md       작업 규칙. CLAUDE.md 는 이것을 불러오는 한 줄
 ├── *.md            현재 쓰는 정리 문서
