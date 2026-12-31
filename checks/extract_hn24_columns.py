@@ -1,8 +1,8 @@
 """2024년 파일에서 **열 이름만** 뽑아 data/interim/hn24_columns.txt에 적는다.
 
 왜 따로 뒀나
-  2024년 원자료 경로가 적힌 스크립트를 이 파일 하나로 제한한다(docs/test_set_policy.md
-  "실수를 막는 방법"). 데이터 딕셔너리 생성기는 2024년 파일이 아니라 이 txt를 읽는다.
+  2024년 원자료 경로는 정해 둔 스크립트에만 적는다(목록은 docs/test_set_policy.md
+  "실수를 막는 방법"). 이 파일은 그중 하나다. 데이터 딕셔너리 생성기는 2024년 파일이 아니라 이 txt를 읽는다.
 
 무엇을 읽지 않나
   pd.read_sas(..., iterator=True)는 SAS7BDATReader를 만들면서 _parse_metadata()로 헤더를

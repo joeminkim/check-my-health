@@ -5,7 +5,8 @@
   · 보정·상위 20% 포착·Brier·log loss 는 기록만 한다. 고르는 데 쓰지 않는다.
   · 결과가 비슷하면 단순한 모델.
 
-자료는 2022–2023년뿐이다 (prep/data.py 가 hn22·hn23 만 읽는다). 2024년은 열지 않는다.
+자료는 기본이 2022–2023년이다 (prep/data.py). `--dev24` 를 주면 2024년 학습 절반을 더한다.
+2024년 test 절반은 열지 않는다.
 
 실행:  python3 eda/05_candidates.py          모두
       python3 eda/05_candidates.py D        A 와 이름이 D 로 시작하는 모델만

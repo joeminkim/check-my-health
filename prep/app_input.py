@@ -13,7 +13,7 @@
     `smoking_status()` · `drink_frequency()` · `binge_frequency()` ·
     `body_mass_index()` · `taking_medication()` · `_yes_no()`.
 
-예측은 `model.predict()` 로만 한다. 이 모듈이 돌려주는 표를 거기에 넘긴다.
+앱의 예측은 `model.onnx_predict()` 로 한다. 이 모듈이 돌려주는 표를 거기에 넘긴다.
 
 실행:  python3 prep/app_input.py        자체 검산
 """

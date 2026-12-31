@@ -5,8 +5,8 @@
     Uploading…          ← 파일이 먼저 간다
     Queued… Building…   ← 그 다음에 빌드가 돌고, 거기서 실패한다
 
-그러므로 빌드 검산은 원자료 유출을 막지 못한다. 막는 것은 `.vercelignore` 와
-Git 연결 배포뿐이고, 그것이 맞는지는 **올리기 전에** 봐야 한다.
+그러므로 빌드 검산은 원자료 유출을 막지 못한다. 막는 것은 `.vercelignore`
+뿐이고(Git 은 연결하지 않았다), 그것이 맞는지는 **올리기 전에** 봐야 한다.
 (실제로 `.vercelignore` 는 배포에 올라가지 않으므로 빌드에서는 읽을 수도 없다 — D-061.)
 
     python3 checks/check_bundle.py        # vercel deploy 전에
